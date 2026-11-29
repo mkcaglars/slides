@@ -61,7 +61,8 @@ function createApp(opts = {}) {
   // Portal girişi: portal, PORTAL_ANAHTAR ile imzalı kısa ömürlü bir JWT ile /giris'e yönlendirir.
   const portalKey = String(opts.portalKey ?? process.env.PORTAL_ANAHTAR ?? '');
   const portalUrl = String(opts.portalUrl ?? process.env.PORTAL_ADRES ?? '').replace(/\/+$/, '');
-  const dataDir = opts.dataDir || path.join(__dirname, 'data');
+  // DATA_DIR: uygulama klasörünün dışında kalıcı bir klasör (git ile yeniden kurulumda silinmesin diye)
+  const dataDir = opts.dataDir || process.env.DATA_DIR || path.join(__dirname, 'data');
   // Şifre veya portal anahtarı değişirse eski oturum çerezleri de geçersiz olur
   const secret = process.env.SESSION_SECRET
     || (password || portalKey
