@@ -6,7 +6,9 @@
 
 ```bash
 npm install
-TEACHER_PASSWORD=gizliSifre npm start     # varsayılan port 3000 (PORT ile değiştirilebilir)
+PORTAL_ANAHTAR=... PORTAL_ADRES=https://portal.adresi npm start   # portal girişi
+TEACHER_PASSWORD=gizliSifre npm start                               # veya/ayrıca şifreyle giriş
+# varsayılan port 3000 (PORT ile değiştirilebilir)
 ```
 
 | Sayfa | Adres |
@@ -18,12 +20,12 @@ TEACHER_PASSWORD=gizliSifre npm start     # varsayılan port 3000 (PORT ile değ
 ## Nasıl çalışır?
 
 **Öğretmen**
-1. `/ogretmen` adresinden şifreyle girer (giriş 30 gün hatırlanır).
+1. Portal masaüstündeki **Sunum** simgesiyle (ya da `/ogretmen` → *Portal ile giriş*) şifresiz girer; `TEACHER_PASSWORD` tanımlıysa şifreyle de girebilir. Giriş 30 gün hatırlanır. Her öğretmen **yalnızca kendi** sunumlarını ve canlı oturumlarını görür.
 2. PowerPoint sunumunu **PDF olarak kaydeder** (*Dosya → Farklı Kaydet → PDF*) ve dersten önce yükler. Slaytlar öğretmenin tarayıcısında resme çevrilip sunucuya yüklenir; ilerleme çubuğu gösterilir.
 3. **▶ Başlat** ile sunum başlar ve 6 haneli kod üretilir. Projeksiyonda kod, adres ve QR kodun büyük gösterildiği **Katılım ekranı** açılır.
 4. Sunucu ekranında o anki slayt, sonraki slayt önizlemesi, küçük resim şeridi, izleyici sayısı ve kod görünür.
    - İleri: `→` `↓` `Boşluk` `PgDn` `Enter` · Geri: `←` `↑` `PgUp` · İlk/son: `Home`/`End`
-   - `B` ekranı karartır (izleyiciler siyah ekran görür) · `F` tam ekran (projeksiyon için; tam ekranda slayta tıklamak ilerletir)
+   - `B` / `Tab` / `.` ekranı karartır (izleyiciler siyah ekran görür) · `F` tam ekran (projeksiyon için; tam ekranda slayta tıklamak ilerletir)
    - Sunum kumandaları (clicker) PgUp/PgDn gönderdiği için doğrudan çalışır.
 5. **■ Sunumu bitir** ile izleyicilerde "Sunum sona erdi" görünür. Sayfayı yenilese veya kapatsa da sunum sürer; *Canlı sunumlar* listesinden geri dönülür.
 
@@ -42,10 +44,18 @@ Veritabanı yoktur. Yüklenen sunumlar (slayt resimleri) ve canlı sunumların d
 - Sunucu çalışırken yeniden başlarsa (disk silinmediyse) canlı sunum aynı kodla kaldığı slayttan devam eder. 12 saat işlem görmeyen sunum kendiliğinden kapanır.
 - Slayt resimleri 1920 px genişlikte WebP'dir: yazı ağırlıklı bir slayt ~15-50 KB, fotoğraflı bir slayt ~150-400 KB tutar.
 
+## Portal girişi
+
+Portal (`mkcaglars/portal`) `slide-git.php` ile öğretmene 5 dakika geçerli, tek kullanımlık bir HS256 JWT üretir (`uid: ogretmen-<id>`, `name`, `role: ogretmen`, `exp`, `jti`) ve `https://slide.mkcaglar.com/giris?token=…` adresine yönlendirir. Sunucu imzayı, süreyi, rolü kontrol eder; aynı `jti` ikinci kez kabul edilmez. Geçerliyse giriş çerezi verilir ve `/ogretmen` açılır. Sunumlar `uid`'e göre ayrılır.
+
 ## Yayınlama (Render + slide.mkcaglar.com)
 
 1. Render'da **New → Web Service** ile bu repoyu seçin. Build: `npm install`, Start: `npm start`.
-2. **Environment**: `TEACHER_PASSWORD` (öğretmen şifresi). İsteğe bağlı `SESSION_SECRET` (giriş çerezlerini imzalamak için uzun rastgele bir metin; verilmezse şifreden türetilir).
+2. **Environment**:
+   - `PORTAL_ANAHTAR`: portalın `.env` dosyasındaki `SLIDE_ANAHTAR` ile **aynı** uzun rastgele metin.
+   - `PORTAL_ADRES`: portalın adresi (sonda `/` olmadan). Giriş ekranındaki *Portal ile giriş* düğmesi `PORTAL_ADRES/slide-git.php` adresine gider.
+   - İsteğe bağlı `TEACHER_PASSWORD`: yedek şifreyle giriş. Verilmezse şifreyle giriş kapalıdır (varsayılan şifre yoktur). Şifreyle girenin kimliği `yerel`dir; portal öncesi yüklenen sunumlar ona aittir.
+   - İsteğe bağlı `SESSION_SECRET`: giriş çerezlerini imzalamak için uzun rastgele bir metin; verilmezse şifre ve portal anahtarından türetilir.
 3. **Settings → Custom Domains → Add**: `slide.mkcaglar.com`. Ardından alan adınızın DNS panelinde `slide` için Render'ın gösterdiği adrese bir **CNAME** kaydı ekleyin (ör. `slide → slide-xxxx.onrender.com`). Render HTTPS sertifikasını kendisi alır.
 
 Ücretsiz Render sunucusu 15 dakika kullanılmazsa uyur; ilk açılış 30-60 sn sürer ve uyandığında önceki yüklemeler silinmiş olur.
