@@ -7,7 +7,7 @@ const os = require('os');
 const path = require('path');
 const { io: connect } = require('socket.io-client');
 const crypto = require('crypto');
-const { createApp } = require('../server');
+const { createApp } = require('../app');
 
 let dataDir;
 let server;
