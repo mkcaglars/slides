@@ -42,19 +42,66 @@
       <div id="live-list"></div>
     </div>
 
-    <div class="panel">
-      <div class="row between"><h2>Sunumlar</h2></div>
-      <div class="dropzone" id="dropzone">
-        <p style="margin:0 0 10px"><strong>PDF yükleyin.</strong> PowerPoint'te <em>Dosya → Farklı Kaydet → PDF</em> (veya <em>Dışa Aktar → PDF</em>) ile kaydedin.</p>
-        <label class="btn primary">⬆ PDF seç<input type="file" id="file" accept="application/pdf,.pdf" hidden></label>
-        <span class="muted">veya dosyayı buraya sürükleyin</span>
-        <p class="muted" style="margin:10px 0 0;font-size:14px">Yüklenen sunumlar geçicidir: sunucu yeniden başladığında (ör. uzun süre kullanılmayınca) silinir. PDF'i dersten hemen önce yükleyin; asıl dosya sizin bilgisayarınızda kalır.</p>
-        <div class="hidden" id="upload-status">
-          <div id="upload-text" style="margin-top:12px;font-weight:700"></div>
-          <div class="progress"><div id="upload-bar"></div></div>
+    <section class="uploader" id="uploader" data-state="idle" aria-live="polite">
+      <input type="file" id="file" accept="application/pdf,.pdf,.ppt,.pptx,.key,.odp" hidden>
+
+      <!-- Boş: sürükle-bırak alanı -->
+      <div class="up-drop" id="dropzone" role="button" tabindex="0" aria-label="PDF sunumu seçin veya buraya sürükleyin">
+        <div class="up-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+        </div>
+        <div class="up-title"><span class="up-idle-text">PDF sunumunu sürükleyip bırakın</span><span class="up-over-text">Bırakın, yükleyelim</span></div>
+        <div class="up-sub">veya <span class="up-link">bilgisayarınızdan seçin</span></div>
+        <div class="up-chips">
+          <span class="chip">PDF</span><span class="chip">en fazla 500 slayt</span><span class="chip">slaytlar yalnızca size görünür</span>
+        </div>
+        <div class="up-hint">PowerPoint'te <b>Dosya → Farklı Kaydet → PDF</b>. Animasyon ve videolar aktarılmaz; her slayt son haliyle gösterilir.</div>
+      </div>
+
+      <!-- Yükleniyor / bitti / hata -->
+      <div class="up-card" id="up-card">
+        <div class="up-preview"><img id="up-thumb" alt=""><div class="up-preview-ph" aria-hidden="true">PDF</div></div>
+        <div class="up-body">
+          <div class="up-name" id="up-name"></div>
+          <div class="up-status" id="up-status"></div>
+          <div class="up-bar" role="progressbar" aria-valuemin="0" aria-valuemax="100" id="up-bar"><div id="up-fill"></div></div>
+          <div class="up-meta"><span id="up-step"></span><span id="up-pct"></span></div>
+        </div>
+        <div class="up-actions">
+          <button class="btn ghost small" id="up-cancel" type="button">İptal</button>
+          <button class="btn green" id="up-start" type="button">▶ Hemen başlat</button>
+          <button class="btn ghost small" id="up-again" type="button">Yeni yükle</button>
         </div>
       </div>
-      <div id="deck-list" style="margin-top:12px"></div>
+
+      <!-- PowerPoint dosyası bırakıldı: PDF'e çevirme rehberi -->
+      <div class="up-guide" id="up-guide">
+        <div class="up-guide-head">
+          <div class="up-icon warn" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/><path d="M9 14h6"/></svg>
+          </div>
+          <div>
+            <div class="up-title" style="font-size:18px">Önce PDF olarak kaydedin</div>
+            <div class="up-sub" id="up-guide-file"></div>
+          </div>
+        </div>
+        <ol class="up-steps">
+          <li><b>PowerPoint</b>'te sunumu açın.</li>
+          <li><b>Dosya → Farklı Kaydet</b> (Mac: <b>Dosya → Dışa Aktar</b>) seçin.</li>
+          <li>Dosya türünden <b>PDF</b>'i seçip kaydedin.</li>
+          <li>Oluşan PDF'i buraya sürükleyin.</li>
+        </ol>
+        <p class="up-note">Google Slaytlar: <b>Dosya → İndir → PDF</b>. Keynote: <b>Dosya → Dışa Aktar → PDF</b>.</p>
+        <div class="row">
+          <button class="btn primary" id="up-pick-pdf" type="button">PDF seç</button>
+          <button class="btn ghost" id="up-guide-close" type="button">Vazgeç</button>
+        </div>
+      </div>
+    </section>
+
+    <div class="panel">
+      <div class="row between"><h2>Sunumlarım</h2></div>
+      <div id="deck-list"></div>
     </div>
   </main>
 
