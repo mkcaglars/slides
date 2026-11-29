@@ -51,7 +51,7 @@ Portal (`mkcaglars/portal`) `slide-git.php` ile öğretmene 5 dakika geçerli, t
 ## Yayınlama (Hostinger Node.js + slides.okul.li)
 
 1. hPanel → **Websites → Add website → Node.js Apps** (Business veya Cloud plan gerekir) → *Import Git repository* ile bu repoyu seçin. Dal: `main`.
-2. Ayarlar: Node.js sürümü **20 veya 22**, giriş dosyası `server.js` (Start: `npm start`, Build: boş veya `npm install`).
+2. Ayarlar: Node.js sürümü **22** (pdf.js 22.13+ ister), giriş dosyası `server.js` (Start: `npm start`, Build: boş veya `npm install`). `server.js` nasıl yüklenirse yüklensin dinlemeye başlar; uygulamanın kendisi `app.js` içindedir.
 3. **Environment variables**: `PORTAL_ANAHTAR`, `PORTAL_ADRES`, isteğe bağlı `TEACHER_PASSWORD`, `SESSION_SECRET` (aşağıda açıklandı) ve
    `DATA_DIR`: uygulama klasörünün **dışında** bir klasör (ör. `/home/<kullanıcı>/slides-data`). Verilmezse sunumlar uygulama klasöründeki `data/` içinde durur ve her git dağıtımında silinebilir.
 4. Alan adı: `slides.okul.li` alt alan adını bu uygulamaya bağlayın (okul.li Hostinger'daysa hPanel kendisi ayarlar; değilse DNS'te Hostinger'ın gösterdiği A/CNAME kaydını ekleyin). SSL'i hPanel'den açın.
