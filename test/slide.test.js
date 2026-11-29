@@ -6,6 +6,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { io: connect } = require('socket.io-client');
+const crypto = require('crypto');
 const { createApp } = require('../server');
 
 let dataDir;
@@ -15,10 +16,11 @@ let cookie;
 const sockets = [];
 
 const JPEG = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(200, 7)]);
+const PORTAL_KEY = 'portal-test-anahtari';
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(200, 3)]);
 
 async function start() {
-  const s = createApp({ dataDir, password: 'gizli' });
+  const s = createApp({ dataDir, password: 'gizli', portalKey: PORTAL_KEY, portalUrl: 'https://portal.example' });
   await s.ready;
   await new Promise((r) => s.httpServer.listen(0, r));
   return s;
@@ -28,7 +30,8 @@ const urlOf = (s) => `http://localhost:${s.httpServer.address().port}`;
 const req = (p, opts = {}) => fetch(base + p, { ...opts, headers: { ...(opts.headers || {}), ...(opts.auth === false ? {} : { cookie }) } });
 
 function client(withCookie, srv = server) {
-  const s = connect(urlOf(srv), { transports: ['websocket'], forceNew: true, extraHeaders: withCookie ? { cookie } : {} });
+  const c = typeof withCookie === 'string' ? withCookie : withCookie ? cookie : null;
+  const s = connect(urlOf(srv), { transports: ['websocket'], forceNew: true, extraHeaders: c ? { cookie: c } : {} });
   sockets.push(s);
   return s;
 }
@@ -60,7 +63,7 @@ test('öğretmen girer, sunum yükler; izleyici kodla katılır ve sadece izler'
   const login = await req('/api/login', { method: 'POST', auth: false, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'gizli' }) });
   assert.strictEqual(login.status, 200);
   cookie = login.headers.get('set-cookie').split(';')[0];
-  assert.deepStrictEqual(await (await req('/api/me')).json(), { teacher: true });
+  assert.deepStrictEqual(await (await req('/api/me')).json(), { teacher: true, name: 'Öğretmen', portal: 'https://portal.example/slide-git.php', passwordLogin: true });
 
   // Sunum oluştur ve 3 slayt yükle
   const created = await (await req('/api/decks', {
@@ -164,4 +167,67 @@ test('QR kod katılım bağlantısını içerir', async () => {
   assert.strictEqual(r.status, 200);
   assert.match(r.headers.get('content-type'), /svg/);
   assert.strictEqual((await req('/api/qr/abc', { auth: false })).status, 400);
+});
+
+// Portalın includes/jwt.php ile ürettiği HS256 JWT'nin aynısı
+function portalJwt(claims, key = PORTAL_KEY) {
+  const now = Math.floor(Date.now() / 1000);
+  const body = { role: 'ogretmen', iat: now, exp: now + 300, jti: crypto.randomBytes(16).toString('hex'), ...claims };
+  const part = Buffer.from(JSON.stringify({ alg: 'HS256', typ: 'JWT' })).toString('base64url') + '.'
+    + Buffer.from(JSON.stringify(body)).toString('base64url');
+  return part + '.' + crypto.createHmac('sha256', key).update(part).digest('base64url');
+}
+const portalLogin = (token) => fetch(`${base}/giris?token=${encodeURIComponent(token)}`, { redirect: 'manual' });
+
+test('portal girişi: geçerli bağlantı çerez verir, geçersizler reddedilir, bağlantı tek kullanımlıktır', async () => {
+  const token = portalJwt({ uid: 'ogretmen-7', name: 'Ayşe Yılmaz' });
+  const ok = await portalLogin(token);
+  assert.strictEqual(ok.status, 303);
+  assert.strictEqual(ok.headers.get('location'), '/ogretmen');
+  const c = ok.headers.get('set-cookie').split(';')[0];
+  const me = await (await fetch(base + '/api/me', { headers: { cookie: c } })).json();
+  assert.strictEqual(me.teacher, true);
+  assert.strictEqual(me.name, 'Ayşe Yılmaz');
+
+  assert.strictEqual((await portalLogin(token)).status, 401, 'aynı bağlantı ikinci kez kullanılamaz');
+  assert.strictEqual((await portalLogin(portalJwt({ uid: 'ogretmen-7' }, 'yanlis'))).status, 401, 'yanlış imza');
+  const past = Math.floor(Date.now() / 1000) - 10;
+  assert.strictEqual((await portalLogin(portalJwt({ uid: 'ogretmen-7', exp: past }))).status, 401, 'süresi dolmuş');
+  assert.strictEqual((await portalLogin(portalJwt({ uid: '123', role: 'ogrenci' }))).status, 401, 'öğrenci giremez');
+  assert.strictEqual((await portalLogin(portalJwt({ uid: 'yerel' }))).status, 401, 'yerel kimliğe bürünülemez');
+  const noneAlg = Buffer.from('{"alg":"none"}').toString('base64url') + '.' + token.split('.')[1] + '.';
+  assert.strictEqual((await portalLogin(noneAlg)).status, 401, 'imzasız');
+  assert.strictEqual((await portalLogin('')).status, 401);
+});
+
+test('her öğretmen yalnızca kendi sunumlarını görür ve yönetir', async () => {
+  const login = async (uid, name) => (await portalLogin(portalJwt({ uid, name }))).headers.get('set-cookie').split(';')[0];
+  const a = await login('ogretmen-21', 'A');
+  const b = await login('ogretmen-22', 'B');
+  const post = (c, p, body) => fetch(base + p, { method: 'POST', headers: { cookie: c, 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+
+  const { deck } = await (await post(a, '/api/decks', { title: 'A sunumu', pageCount: 1, width: 4, height: 3 })).json();
+  const put = (c) => fetch(`${base}/api/decks/${deck.id}/slides/0`, { method: 'PUT', headers: { cookie: c, 'Content-Type': 'image/jpeg' }, body: JPEG });
+  assert.strictEqual((await put(b)).status, 404, 'başkasının sunumuna slayt yüklenemez');
+  assert.strictEqual((await put(a)).status, 200);
+  assert.strictEqual((await post(b, `/api/decks/${deck.id}/finish`)).status, 404);
+  assert.strictEqual((await post(a, `/api/decks/${deck.id}/finish`)).status, 200);
+  assert.strictEqual((await fetch(`${base}/api/decks/${deck.id}/slides/0`, { headers: { cookie: b } })).status, 404, 'başkasının slaytı görülemez');
+  assert.strictEqual((await fetch(`${base}/api/decks/${deck.id}/slides/0`, { headers: { cookie: a } })).status, 200);
+
+  const sa = client(a);
+  const sb = client(b);
+  const [stA, stB] = await Promise.all([once(sa, 'teacher:state'), once(sb, 'teacher:state')]);
+  assert.deepStrictEqual(stA.decks.map((d) => d.title), ['A sunumu']);
+  assert.strictEqual(stB.decks.length, 0, 'B, A\'nın sunumunu görmez');
+  assert.ok(!stB.decks.some((d) => d.owner === 'yerel'), 'şifreyle girenin sunumları da görünmez');
+
+  assert.strictEqual((await emit(sb, 'teacher:start', { deckId: deck.id })).ok, false);
+  const { code } = await emit(sa, 'teacher:start', { deckId: deck.id });
+  for (const [ev, p] of [['teacher:goto', { code, n: 0 }], ['teacher:black', { code, on: true }], ['teacher:end', { code }],
+    ['teacher:rename', { id: deck.id, title: 'x' }], ['teacher:deleteDeck', { id: deck.id }]]) {
+    assert.strictEqual((await emit(sb, ev, p)).ok, false, ev + ' başkasına kapalı');
+  }
+  assert.ok((await emit(sa, 'teacher:end', { code })).ok);
+  assert.ok((await emit(sa, 'teacher:deleteDeck', { id: deck.id })).ok);
 });

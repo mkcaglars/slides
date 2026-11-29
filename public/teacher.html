@@ -11,6 +11,7 @@
   <header class="topbar">
     <strong>📽 Sunum · Öğretmen</strong>
     <div class="row">
+      <span class="muted" id="who" style="color:#e2e8f0"></span>
       <span class="muted" id="conn" style="color:#94a3b8">Bağlanıyor…</span>
       <button class="btn small dark hidden" id="back">← Sunumlar</button>
       <button class="btn small dark hidden" id="logout">Çıkış</button>
@@ -19,12 +20,19 @@
 
   <!-- Giriş -->
   <section class="login-wrap hidden" id="v-login">
-    <form class="panel" id="login-form">
+    <div class="panel">
       <h2>Öğretmen girişi</h2>
-      <div class="field"><label for="password">Şifre</label><input type="password" id="password" autocomplete="current-password" required></div>
-      <div class="error" id="login-error"></div>
-      <button class="btn primary" type="submit">Giriş</button>
-    </form>
+      <div class="hidden" id="portal-login">
+        <a class="btn primary" id="portal-link" href="#">Portal ile giriş</a>
+        <p class="muted" style="margin:10px 0 0;font-size:14px">Portal hesabınızla girersiniz; sunumlarınızı yalnızca siz görürsünüz.</p>
+      </div>
+      <form class="hidden" id="login-form" style="margin-top:14px">
+        <div class="field"><label for="password">Şifre</label><input type="password" id="password" autocomplete="current-password" required></div>
+        <div class="error" id="login-error"></div>
+        <button class="btn" type="submit">Şifreyle giriş</button>
+      </form>
+      <p class="muted hidden" id="no-login">Bu sunucuda giriş yöntemi ayarlanmamış (PORTAL_ANAHTAR veya TEACHER_PASSWORD).</p>
+    </div>
   </section>
 
   <!-- Sunum kütüphanesi -->

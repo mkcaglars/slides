@@ -1,29 +1,31 @@
 # Slide: öğretmen kontrollü eş zamanlı sunum
 
-`slide.mkcaglar.com` için: öğretmen bir sunumu başlatır, izleyiciler (hesap gerekmeden) ekrandaki 6 haneli kodu girerek sunumu kendi cihazlarında canlı izler. Slaytları **sadece öğretmen** değiştirir; izleyicilerde ileri/geri gibi hiçbir kontrol yoktur.
+`slides.okul.li` için: öğretmen bir sunumu başlatır, izleyiciler (hesap gerekmeden) ekrandaki 6 haneli kodu girerek sunumu kendi cihazlarında canlı izler. Slaytları **sadece öğretmen** değiştirir; izleyicilerde ileri/geri gibi hiçbir kontrol yoktur.
 
 ## Kurulum ve çalıştırma
 
 ```bash
 npm install
-TEACHER_PASSWORD=gizliSifre npm start     # varsayılan port 3000 (PORT ile değiştirilebilir)
+PORTAL_ANAHTAR=... PORTAL_ADRES=https://portal.adresi npm start   # portal girişi
+TEACHER_PASSWORD=gizliSifre npm start                               # veya/ayrıca şifreyle giriş
+# varsayılan port 3000 (PORT ile değiştirilebilir)
 ```
 
 | Sayfa | Adres |
 |---|---|
-| İzleyici (kod girme) | `https://slide.mkcaglar.com/` |
-| İzleyici (kod bağlantıda) | `https://slide.mkcaglar.com/?kod=123456` |
-| Öğretmen paneli | `https://slide.mkcaglar.com/ogretmen` |
+| İzleyici (kod girme) | `https://slides.okul.li/` |
+| İzleyici (kod bağlantıda) | `https://slides.okul.li/?kod=123456` |
+| Öğretmen paneli | `https://slides.okul.li/ogretmen` |
 
 ## Nasıl çalışır?
 
 **Öğretmen**
-1. `/ogretmen` adresinden şifreyle girer (giriş 30 gün hatırlanır).
+1. Portal masaüstündeki **Sunum** simgesiyle (ya da `/ogretmen` → *Portal ile giriş*) şifresiz girer; `TEACHER_PASSWORD` tanımlıysa şifreyle de girebilir. Giriş 30 gün hatırlanır. Her öğretmen **yalnızca kendi** sunumlarını ve canlı oturumlarını görür.
 2. PowerPoint sunumunu **PDF olarak kaydeder** (*Dosya → Farklı Kaydet → PDF*) ve dersten önce yükler. Slaytlar öğretmenin tarayıcısında resme çevrilip sunucuya yüklenir; ilerleme çubuğu gösterilir.
 3. **▶ Başlat** ile sunum başlar ve 6 haneli kod üretilir. Projeksiyonda kod, adres ve QR kodun büyük gösterildiği **Katılım ekranı** açılır.
 4. Sunucu ekranında o anki slayt, sonraki slayt önizlemesi, küçük resim şeridi, izleyici sayısı ve kod görünür.
    - İleri: `→` `↓` `Boşluk` `PgDn` `Enter` · Geri: `←` `↑` `PgUp` · İlk/son: `Home`/`End`
-   - `B` ekranı karartır (izleyiciler siyah ekran görür) · `F` tam ekran (projeksiyon için; tam ekranda slayta tıklamak ilerletir)
+   - `B` / `Tab` / `.` ekranı karartır (izleyiciler siyah ekran görür) · `F` tam ekran (projeksiyon için; tam ekranda slayta tıklamak ilerletir)
    - Sunum kumandaları (clicker) PgUp/PgDn gönderdiği için doğrudan çalışır.
 5. **■ Sunumu bitir** ile izleyicilerde "Sunum sona erdi" görünür. Sayfayı yenilese veya kapatsa da sunum sürer; *Canlı sunumlar* listesinden geri dönülür.
 
@@ -38,15 +40,34 @@ TEACHER_PASSWORD=gizliSifre npm start     # varsayılan port 3000 (PORT ile değ
 Veritabanı yoktur. Yüklenen sunumlar (slayt resimleri) ve canlı sunumların durumu sunucunun `data/` klasöründe tutulur.
 
 - Ücretsiz Render gibi **diski geçici** ortamlarda sunucu uyuyup uyandığında, yeniden başladığında veya yeni sürüm yüklendiğinde yüklenen sunumlar silinir. Bu yüzden PDF'i **dersten hemen önce** yükleyin; asıl dosya sizin bilgisayarınızda kalır.
-- Kalıcı diski olan bir sunucuda (VPS, Render kalıcı disk) sunumlar silinene kadar durur.
+- Kalıcı diski olan bir sunucuda (Hostinger Node.js, VPS, Render kalıcı disk) sunumlar silinene kadar durur. Hostinger'da `DATA_DIR`'i uygulama klasörünün dışına ayarlayın ki git dağıtımları sunumları silmesin.
 - Sunucu çalışırken yeniden başlarsa (disk silinmediyse) canlı sunum aynı kodla kaldığı slayttan devam eder. 12 saat işlem görmeyen sunum kendiliğinden kapanır.
 - Slayt resimleri 1920 px genişlikte WebP'dir: yazı ağırlıklı bir slayt ~15-50 KB, fotoğraflı bir slayt ~150-400 KB tutar.
 
-## Yayınlama (Render + slide.mkcaglar.com)
+## Portal girişi
+
+Portal (`mkcaglars/portal`) `slide-git.php` ile öğretmene 5 dakika geçerli, tek kullanımlık bir HS256 JWT üretir (`uid: ogretmen-<id>`, `name`, `role: ogretmen`, `exp`, `jti`) ve `https://slides.okul.li/giris?token=…` adresine yönlendirir. Sunucu imzayı, süreyi, rolü kontrol eder; aynı `jti` ikinci kez kabul edilmez. Geçerliyse giriş çerezi verilir ve `/ogretmen` açılır. Sunumlar `uid`'e göre ayrılır.
+
+## Yayınlama (Hostinger Node.js + slides.okul.li)
+
+1. hPanel → **Websites → Add website → Node.js Apps** (Business veya Cloud plan gerekir) → *Import Git repository* ile bu repoyu seçin. Dal: `main`.
+2. Ayarlar: Node.js sürümü **20 veya 22**, giriş dosyası `server.js` (Start: `npm start`, Build: boş veya `npm install`).
+3. **Environment variables**: `PORTAL_ANAHTAR`, `PORTAL_ADRES`, isteğe bağlı `TEACHER_PASSWORD`, `SESSION_SECRET` (aşağıda açıklandı) ve
+   `DATA_DIR`: uygulama klasörünün **dışında** bir klasör (ör. `/home/<kullanıcı>/slides-data`). Verilmezse sunumlar uygulama klasöründeki `data/` içinde durur ve her git dağıtımında silinebilir.
+4. Alan adı: `slides.okul.li` alt alan adını bu uygulamaya bağlayın (okul.li Hostinger'daysa hPanel kendisi ayarlar; değilse DNS'te Hostinger'ın gösterdiği A/CNAME kaydını ekleyin). SSL'i hPanel'den açın.
+5. Portalın `.env` dosyasında `SLIDE_ADRES=https://slides.okul.li` yapın.
+
+Socket.IO WebSocket kullanamazsa kendiliğinden uzun yoklamaya (long-polling) düşer; sunum yine çalışır, sadece biraz daha gecikmeli olabilir.
+
+## Yayınlama (Render)
 
 1. Render'da **New → Web Service** ile bu repoyu seçin. Build: `npm install`, Start: `npm start`.
-2. **Environment**: `TEACHER_PASSWORD` (öğretmen şifresi). İsteğe bağlı `SESSION_SECRET` (giriş çerezlerini imzalamak için uzun rastgele bir metin; verilmezse şifreden türetilir).
-3. **Settings → Custom Domains → Add**: `slide.mkcaglar.com`. Ardından alan adınızın DNS panelinde `slide` için Render'ın gösterdiği adrese bir **CNAME** kaydı ekleyin (ör. `slide → slide-xxxx.onrender.com`). Render HTTPS sertifikasını kendisi alır.
+2. **Environment**:
+   - `PORTAL_ANAHTAR`: portalın `.env` dosyasındaki `SLIDE_ANAHTAR` ile **aynı** uzun rastgele metin.
+   - `PORTAL_ADRES`: portalın adresi (sonda `/` olmadan). Giriş ekranındaki *Portal ile giriş* düğmesi `PORTAL_ADRES/slide-git.php` adresine gider.
+   - İsteğe bağlı `TEACHER_PASSWORD`: yedek şifreyle giriş. Verilmezse şifreyle giriş kapalıdır (varsayılan şifre yoktur). Şifreyle girenin kimliği `yerel`dir; portal öncesi yüklenen sunumlar ona aittir.
+   - İsteğe bağlı `SESSION_SECRET`: giriş çerezlerini imzalamak için uzun rastgele bir metin; verilmezse şifre ve portal anahtarından türetilir.
+3. **Settings → Custom Domains → Add**: alan adınızı ekleyip DNS'te Render'ın gösterdiği adrese bir **CNAME** kaydı açın. Render HTTPS sertifikasını kendisi alır.
 
 Ücretsiz Render sunucusu 15 dakika kullanılmazsa uyur; ilk açılış 30-60 sn sürer ve uyandığında önceki yüklemeler silinmiş olur.
 

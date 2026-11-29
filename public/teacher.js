@@ -73,12 +73,17 @@ function connect() {
 async function boot() {
   const me = await fetch('/api/me').then((r) => r.json()).catch(() => ({ teacher: false }));
   if (me.teacher) {
+    $('#who').textContent = me.name || '';
     showView(presenting ? 'v-present' : 'v-library');
     connect();
   } else {
     showView('v-login');
     $('#conn').textContent = '';
-    $('#password').focus();
+    $('#portal-login').classList.toggle('hidden', !me.portal);
+    if (me.portal) $('#portal-link').href = me.portal;
+    $('#login-form').classList.toggle('hidden', !me.passwordLogin);
+    $('#no-login').classList.toggle('hidden', !!(me.portal || me.passwordLogin));
+    if (me.passwordLogin && !me.portal) $('#password').focus();
   }
 }
 
@@ -93,8 +98,7 @@ $('#login-form').addEventListener('submit', async (e) => {
   const data = await res.json().catch(() => ({}));
   if (!res.ok) { $('#login-error').textContent = data.error || 'Giriş başarısız.'; return; }
   $('#password').value = '';
-  showView('v-library');
-  connect();
+  location.reload(); // adı ve sunumları yeniden yükle
 });
 
 $('#logout').addEventListener('click', async () => {
