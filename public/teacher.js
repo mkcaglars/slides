@@ -124,7 +124,7 @@ function renderLibrary() {
   const liveDecks = new Set(state.sessions.map((s) => s.deckId));
   const list = $('#deck-list');
   if (!state.decks.length) {
-    list.replaceChildren(el('p', { class: 'muted' }, 'Henüz sunum yok. Yukarıdan bir PDF yükleyin.'));
+    list.replaceChildren(el('p', { class: 'muted', style: 'margin:0' }, 'Henüz sunum yok. Yukarıdaki alana bir PDF bırakın.'));
     return;
   }
   list.replaceChildren(el('table', {},
@@ -133,7 +133,7 @@ function renderLibrary() {
       el('td', {}, d.ready ? el('img', { class: 'deck-thumb', src: slideUrl(d.id, 0), loading: 'lazy', alt: '' }) : null),
       el('td', {}, el('strong', {}, d.title), ' ',
         liveDecks.has(d.id) ? el('span', { class: 'badge live' }, 'CANLI') : null,
-        d.ready ? null : el('span', { class: 'badge warn' }, 'Yükleme tamamlanmadı')),
+        d.ready ? null : d.id === uploadingDeckId ? el('span', { class: 'badge' }, 'Yükleniyor…') : el('span', { class: 'badge warn' }, 'Yükleme tamamlanmadı')),
       el('td', {}, d.pageCount),
       el('td', { class: 'muted' }, new Date(d.createdAt).toLocaleDateString('tr-TR')),
       el('td', {}, el('div', { class: 'row', style: 'justify-content:flex-end;flex-wrap:nowrap' },
@@ -204,27 +204,71 @@ async function putWithRetry(url, blob) {
   }
 }
 
+// --- Yükleme ekranı: idle → busy → done | error, PowerPoint dosyası için rehber ---
+const up = {
+  root: $('#uploader'), drop: $('#dropzone'), file: $('#file'),
+  name: $('#up-name'), status: $('#up-status'), bar: $('#up-bar'), fill: $('#up-fill'),
+  step: $('#up-step'), pct: $('#up-pct'), thumb: $('#up-thumb'),
+};
 let uploading = false;
-async function uploadPdf(file) {
+let uploadingDeckId = null;
+let cancelRequested = false;
+let lastDeckId = null;
+let thumbUrl = null;
+
+const isPdf = (f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf';
+const isSlides = (f) => /\.(pptx?|ppsx?|potx?|key|odp)$/i.test(f.name) || /presentation|powerpoint/i.test(f.type);
+const fmtSize = (b) => (b > 1048576 ? `${(b / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
+
+function setUpState(st) { up.root.dataset.state = st; }
+function setProgress(ratio, step) {
+  const p = Math.round(ratio * 100);
+  up.fill.style.width = `${p}%`;
+  up.bar.setAttribute('aria-valuenow', String(p));
+  up.pct.textContent = `%${p}`;
+  if (step != null) up.step.textContent = step;
+}
+function setThumb(blob) {
+  if (thumbUrl) URL.revokeObjectURL(thumbUrl);
+  thumbUrl = blob ? URL.createObjectURL(blob) : null;
+  if (thumbUrl) up.thumb.src = thumbUrl; else up.thumb.removeAttribute('src');
+  up.root.classList.toggle('has-thumb', !!thumbUrl);
+}
+function resetUploader() {
+  setThumb(null);
+  setProgress(0, '');
+  setUpState('idle');
+}
+
+function handleFile(file) {
   if (!file || uploading) return;
-  if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
-    toast('Lütfen PDF dosyası seçin. PowerPoint\'ten "PDF olarak kaydet" ile alabilirsiniz.');
+  if (isPdf(file)) return uploadPdf(file);
+  if (isSlides(file)) {
+    $('#up-guide-file').textContent = `"${file.name}" bir sunum dosyası. Sunum ekranı PDF ile çalışır.`;
+    setUpState('guide');
     return;
   }
+  toast('Lütfen PDF dosyası seçin.');
+}
+
+async function uploadPdf(file) {
   uploading = true;
-  const status = $('#upload-status');
-  const text = $('#upload-text');
-  const bar = $('#upload-bar');
-  status.classList.remove('hidden');
-  bar.style.width = '0%';
-  text.textContent = 'PDF açılıyor…';
+  cancelRequested = false;
+  lastDeckId = null;
+  setThumb(null);
+  setUpState('busy');
+  up.name.textContent = file.name;
+  up.status.textContent = `${fmtSize(file.size)} · PDF açılıyor…`;
+  setProgress(0, 'Hazırlanıyor');
   let task = null;
+  let deck = null;
   try {
     const lib = await loadPdfJs();
     task = lib.getDocument({ data: await file.arrayBuffer() });
     const pdf = await task.promise;
     const first = (await pdf.getPage(1)).getViewport({ scale: 1 });
     const title = file.name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').trim() || 'Sunum';
+    up.status.textContent = `${fmtSize(file.size)} · ${pdf.numPages} slayt`;
     const res = await fetch('/api/decks', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -232,11 +276,14 @@ async function uploadPdf(file) {
     });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Sunum oluşturulamadı.');
-    const deck = data.deck;
+    deck = data.deck;
+    uploadingDeckId = deck.id;
+    renderLibrary();
 
     const canvas = document.createElement('canvas');
     for (let i = 1; i <= pdf.numPages; i++) {
-      text.textContent = `Slayt ${i} / ${pdf.numPages} hazırlanıyor…`;
+      if (cancelRequested) throw new Error('İptal edildi.');
+      setProgress((i - 1) / pdf.numPages, `Slayt ${i} / ${pdf.numPages}`);
       const page = await pdf.getPage(i);
       const base = page.getViewport({ scale: 1 });
       const viewport = page.getViewport({ scale: LONG_SIDE / Math.max(base.width, base.height) });
@@ -244,29 +291,66 @@ async function uploadPdf(file) {
       canvas.height = Math.round(viewport.height);
       await page.render({ canvas, viewport, background: '#ffffff' }).promise;
       const blob = await canvasToBlob(canvas);
+      if (i === 1 || i % 3 === 0) setThumb(blob); // ilerlerken önizleme
       await putWithRetry(`/api/decks/${deck.id}/slides/${i - 1}`, blob);
       page.cleanup();
-      bar.style.width = `${(i / pdf.numPages) * 100}%`;
     }
+    if (cancelRequested) throw new Error('İptal edildi.');
+    setProgress(1, 'Tamamlanıyor');
     const fin = await fetch(`/api/decks/${deck.id}/finish`, { method: 'POST' });
     if (!fin.ok) throw new Error((await fin.json().catch(() => ({}))).error || 'Yükleme tamamlanamadı.');
-    text.textContent = `"${title}" yüklendi (${deck.pageCount} slayt).`;
-    toast('Sunum yüklendi.');
+    lastDeckId = deck.id;
+    up.status.textContent = `${deck.pageCount} slayt yüklendi · sunmaya hazır`;
+    setProgress(1, 'Yüklendi');
+    setUpState('done');
   } catch (err) {
-    console.error(err);
-    text.textContent = 'Yükleme başarısız: ' + (err.message || err);
+    if (!cancelRequested) console.error(err);
+    if (deck && socket) call('teacher:deleteDeck', { id: deck.id }).catch(() => {}); // yarım kalanı temizle
+    if (cancelRequested) { resetUploader(); toast('Yükleme iptal edildi.'); }
+    else {
+      up.status.textContent = 'Yükleme başarısız: ' + (err.message || err);
+      setUpState('error');
+    }
   } finally {
     if (task) task.destroy();
     uploading = false;
-    $('#file').value = '';
+    uploadingDeckId = null;
+    renderLibrary();
+    up.file.value = '';
   }
 }
 
-$('#file').addEventListener('change', (e) => uploadPdf(e.target.files[0]));
-const dz = $('#dropzone');
-dz.addEventListener('dragover', (e) => { e.preventDefault(); dz.classList.add('dragging'); });
-dz.addEventListener('dragleave', () => dz.classList.remove('dragging'));
-dz.addEventListener('drop', (e) => { e.preventDefault(); dz.classList.remove('dragging'); uploadPdf(e.dataTransfer.files[0]); });
+const pickFile = () => { if (!uploading) up.file.click(); };
+up.file.addEventListener('change', (e) => handleFile(e.target.files[0]));
+up.drop.addEventListener('click', pickFile);
+up.drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickFile(); } });
+$('#up-cancel').addEventListener('click', () => { cancelRequested = true; up.status.textContent = 'İptal ediliyor…'; });
+$('#up-again').addEventListener('click', () => { resetUploader(); pickFile(); });
+$('#up-start').addEventListener('click', () => {
+  const deck = state.decks.find((d) => d.id === lastDeckId);
+  if (deck) { resetUploader(); startDeck(deck); }
+});
+$('#up-pick-pdf').addEventListener('click', () => { resetUploader(); pickFile(); });
+$('#up-guide-close').addEventListener('click', resetUploader);
+
+// Dosya sayfanın herhangi bir yerine sürüklenince alan vurgulanır; dışarı bırakılırsa tarayıcı PDF'i açmaz
+let dragDepth = 0;
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+window.addEventListener('dragenter', (e) => { if (hasFiles(e)) { dragDepth++; up.root.classList.add('drag-page'); } });
+window.addEventListener('dragleave', (e) => { if (hasFiles(e) && --dragDepth <= 0) { dragDepth = 0; up.root.classList.remove('drag-page', 'drag-over'); } });
+window.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+window.addEventListener('drop', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth = 0;
+  up.root.classList.remove('drag-page', 'drag-over');
+  const libraryOpen = !$('#v-library').classList.contains('hidden');
+  if (libraryOpen && (up.root.dataset.state === 'idle' || up.root.dataset.state === 'guide' || e.target.closest('#uploader'))) {
+    handleFile(e.dataTransfer.files[0]);
+  }
+});
+up.drop.addEventListener('dragover', () => up.root.classList.add('drag-over'));
+up.drop.addEventListener('dragleave', (e) => { if (!up.drop.contains(e.relatedTarget)) up.root.classList.remove('drag-over'); });
 
 // ===================================================================== sunum
 
