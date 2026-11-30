@@ -231,3 +231,17 @@ test('her öğretmen yalnızca kendi sunumlarını görür ve yönetir', async (
   assert.ok((await emit(sa, 'teacher:end', { code })).ok);
   assert.ok((await emit(sa, 'teacher:deleteDeck', { id: deck.id })).ok);
 });
+
+test('sayfalar CSS/JS dosyalarını sürüm numarasıyla ister (önbellek eski dosyayı vermesin)', async () => {
+  for (const [p, assets] of [['/', ['style.css', 'viewer.js']], ['/ogretmen', ['style.css', 'teacher.js']]]) {
+    const r = await req(p, { auth: false });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual(r.headers.get('cache-control'), 'no-cache');
+    const html = await r.text();
+    for (const a of assets) {
+      const m = html.match(new RegExp(`/${a.replace('.', '\\.')}\\?v=([0-9a-f]{10})"`));
+      assert.ok(m, `${p} sayfası ${a} dosyasını sürümle istemeli`);
+      assert.strictEqual((await req(`/${a}?v=${m[1]}`, { auth: false })).status, 200);
+    }
+  }
+});
