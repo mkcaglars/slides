@@ -1,5 +1,6 @@
 'use strict';
 
+const fs = require('fs');
 const path = require('path');
 const http = require('http');
 const crypto = require('crypto');
@@ -199,9 +200,21 @@ function createApp(opts = {}) {
   app.set('trust proxy', 1); // Render vb. arkasında https bilgisini doğru almak için
   // Kayıtlı veriler yüklenene kadar istekleri beklet (sunucu hemen dinlemeye başlar)
   app.use((req, res, next) => { ready.then(() => next(), next); });
-  app.use(express.static(path.join(__dirname, 'public')));
+  // Sayfalar CSS/JS dosyalarını içerik özetiyle (?v=...) ister: yeni sürüm yayınlanınca tarayıcı ve
+  // Hostinger/CDN önbelleği eski dosyayı veremez. Sayfanın kendisi her seferinde yeniden doğrulanır.
+  const publicDir = path.join(__dirname, 'public');
+  const assets = ['style.css', 'teacher.js', 'viewer.js'];
+  const version = crypto.createHash('sha256');
+  for (const f of assets) version.update(fs.readFileSync(path.join(publicDir, f)));
+  const v = version.digest('hex').slice(0, 10);
+  const page = (file) => fs.readFileSync(path.join(publicDir, file), 'utf8')
+    .replace(/(href|src)="\/(style\.css|teacher\.js|viewer\.js)"/g, `$1="/$2?v=${v}"`);
+  const sendPage = (html) => (req, res) => res.set('Cache-Control', 'no-cache').type('html').send(html);
+  app.get(['/', '/index.html'], sendPage(page('index.html')));
+  app.get(['/ogretmen', '/teacher', '/teacher.html'], sendPage(page('teacher.html')));
+
+  app.use(express.static(publicDir, { index: false }));
   app.use('/vendor/pdfjs', express.static(path.join(path.dirname(require.resolve('pdfjs-dist/package.json')), 'legacy', 'build')));
-  app.get(['/ogretmen', '/teacher'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'teacher.html')));
   app.get('/health', (req, res) => res.json({ ok: true }));
 
   const portalLaunch = portalUrl ? `${portalUrl}/slide-git.php` : null;
