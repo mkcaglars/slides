@@ -264,3 +264,33 @@ body.presenting .topbar { background: #020617; }
 @media (max-width: 900px) {
   .presenter { grid-template-columns: 1fr; }
 }
+
+/* --- Konuşmacı notları ve telefon eşleştirme --- */
+.pill { display: inline-grid; place-items: center; min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: #22c55e; color: #052e16; font-size: 12px; font-weight: 900; }
+.p-note { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 15px; line-height: 1.5; color: #e2e8f0; max-height: 34vh; overflow-y: auto; }
+.p-note.empty { color: #64748b; font-style: italic; font-size: 13px; }
+
+.modal { position: fixed; inset: 0; z-index: 60; background: rgba(2,6,23,.6); backdrop-filter: blur(3px); display: flex; align-items: center; justify-content: center; padding: 16px; }
+.modal-card { position: relative; background: var(--panel); color: var(--text); border-radius: 18px; padding: 22px; width: 100%; max-height: calc(100vh - 32px); overflow: auto; box-shadow: 0 24px 60px -20px rgba(0,0,0,.5); }
+.modal-card h2 { margin: 0 0 8px; font-size: 20px; padding-right: 32px; }
+.modal-x { position: absolute; top: 12px; right: 12px; width: 34px; height: 34px; border: 0; border-radius: 10px; background: #f1f5f9; color: var(--text); font-weight: 900; }
+.modal-x:hover { background: #e2e8f0; }
+
+.pair-card { max-width: 420px; text-align: center; }
+.pair-card p { line-height: 1.5; }
+.pair-qr { width: 240px; max-width: 70vw; aspect-ratio: 1; display: block; margin: 8px auto 10px; padding: 10px; background: #fff; border: 1px solid var(--line); border-radius: 14px; transition: opacity .2s, filter .2s; }
+.pair-qr.expired { opacity: .25; filter: blur(2px); }
+.pair-meta { font-weight: 700; margin-bottom: 6px; font-variant-numeric: tabular-nums; }
+
+.notes-card { max-width: 860px; display: flex; flex-direction: column; }
+.notes-list { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; overflow-y: auto; min-height: 120px; max-height: 58vh; padding-right: 4px; }
+.note-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; align-items: start; }
+.note-thumb { position: relative; }
+.note-thumb img { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #f1f5f9; border: 1px solid var(--line); border-radius: 8px; display: block; }
+.note-thumb span { position: absolute; left: 6px; top: 6px; font-size: 12px; font-weight: 800; background: rgba(15,23,42,.75); color: #fff; padding: 1px 7px; border-radius: 999px; }
+.note-row textarea { width: 100%; min-height: 84px; resize: vertical; padding: 10px 12px; border: 2px solid #cbd5e1; border-radius: 10px; font: inherit; line-height: 1.45; color: var(--text); background: #fff; }
+.note-row textarea:focus { outline: none; border-color: var(--brand); }
+@media (max-width: 640px) {
+  .note-row { grid-template-columns: 1fr; }
+  .note-thumb { max-width: 180px; }
+}

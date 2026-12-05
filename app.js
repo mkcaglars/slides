@@ -20,6 +20,10 @@ const MAX_SLIDES = 500;
 const SESSION_IDLE_MS = 12 * 60 * 60 * 1000; // 12 saat işlem olmayan sunum kapanır
 const COOKIE = 'slide_auth';
 const COOKIE_DAYS = 30;
+const REMOTE_COOKIE = 'slide_remote'; // öğretmenin telefonu (kumanda): yalnızca tek bir canlı sunuma bağlı
+const REMOTE_HOURS = 12;
+const PAIR_MS = 10 * 60 * 1000; // QR ile eşleştirme bağlantısı 10 dk geçerli, tek kullanımlık
+const MAX_NOTE = 10000;
 // Şifreyle giren öğretmenin kimliği. Portal kimlikleri "ogretmen-<id>" biçimindedir, çakışmaz.
 const LOCAL_UID = 'yerel';
 
@@ -92,6 +96,24 @@ function createApp(opts = {}) {
   }
   const teacherOf = (req) => readToken(parseCookies(req.headers.cookie)[COOKIE]);
 
+  // Kumanda çerezi: öğretmen çereziyle karışmasın diye ayrı önekle imzalanır
+  function makeRemoteToken(s) {
+    const payload = b64url(JSON.stringify({ code: s.code, uid: s.owner, epoch: s.remoteEpoch || 0, exp: Date.now() + REMOTE_HOURS * 3600000 }));
+    return `${payload}.${sign('remote:' + payload)}`;
+  }
+  // Geçerliyse bağlı olduğu canlı sunumu döndürür (sunum bitmişse, öğretmen telefonları çıkardıysa null)
+  function remoteSessionOf(cookieHeader) {
+    const parts = String(parseCookies(cookieHeader)[REMOTE_COOKIE] || '').split('.');
+    if (parts.length !== 2 || !parts[0] || !parts[1] || !safeEqual(parts[1], sign('remote:' + parts[0]))) return null;
+    let data;
+    try { data = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8')); } catch { return null; }
+    if (!data || !(Number(data.exp) > Date.now())) return null;
+    const s = sessions.get(String(data.code));
+    if (!s || s.owner !== data.uid || (s.remoteEpoch || 0) !== data.epoch) return null;
+    return s;
+  }
+  const pairTokens = new Map(); // tek kullanımlık QR bağlantısı -> { code, uid, until }
+
   function setAuthCookie(req, res, user) {
     res.cookie(COOKIE, makeToken(user), {
       httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: COOKIE_DAYS * 86400000, path: '/',
@@ -156,7 +178,7 @@ function createApp(opts = {}) {
   function persistSession(s) {
     storage.saveSession({
       code: s.code, deckId: s.deckId, owner: s.owner, current: s.current, black: s.black,
-      shown: [...s.shown], startedAt: s.startedAt, lastActivity: s.lastActivity,
+      shown: [...s.shown], startedAt: s.startedAt, lastActivity: s.lastActivity, remoteEpoch: s.remoteEpoch || 0,
     }).catch((err) => console.error('Sunum durumu kaydedilemedi:', err.message));
   }
 
@@ -173,16 +195,61 @@ function createApp(opts = {}) {
     };
   }
 
+  const noteOf = (deck, n) => (deck && Array.isArray(deck.notes) && typeof deck.notes[n] === 'string' ? deck.notes[n] : '');
+  const remoteRoom = (code) => 'remote:' + code;
+  const remoteCount = (code) => (io.sockets.adapter.rooms.get(remoteRoom(code)) || { size: 0 }).size;
+
   function teacherState(uid) {
     return {
-      decks: decks.filter((d) => d.owner === uid),
+      // Notlar listede gönderilmez (büyük olabilir); sadece kaç slaytta not olduğu
+      decks: decks.filter((d) => d.owner === uid).map(({ notes, ...d }) => ({ ...d, noteCount: (notes || []).filter((x) => x && x.trim()).length })),
       sessions: [...sessions.values()].filter((s) => s.owner === uid).map((s) => ({
-        ...viewState(s), deckId: s.deckId, viewers: viewerCount(s.code), startedAt: s.startedAt, shown: [...s.shown],
+        ...viewState(s), deckId: s.deckId, viewers: viewerCount(s.code), remotes: remoteCount(s.code),
+        startedAt: s.startedAt, shown: [...s.shown], note: noteOf(deckById(s.deckId), s.current),
       })),
     };
   }
 
+  // Telefon (kumanda) durumu: notlar yalnızca buraya ve öğretmene gider, izleyicilere asla
+  function remoteState(s) {
+    const deck = deckById(s.deckId);
+    const total = deck ? deck.pageCount : 0;
+    const next = s.current + 1 < total ? s.current + 1 : null;
+    return {
+      code: s.code, title: deck ? deck.title : '', total, current: s.current, black: s.black, startedAt: s.startedAt,
+      aspect: deck ? deck.width / deck.height : 16 / 9,
+      note: noteOf(deck, s.current), nextNote: next == null ? '' : noteOf(deck, next),
+      slideUrl: `/r/${s.current}?d=${s.deckId}`, nextUrl: next == null ? null : `/r/${next}?d=${s.deckId}`,
+    };
+  }
+
   const pushTeacher = (uid) => { if (uid) io.to(teacherRoom(uid)).emit('teacher:state', teacherState(uid)); };
+  const pushRemote = (s) => io.to(remoteRoom(s.code)).emit('remote:state', remoteState(s));
+  const pushDeckSessions = (deckId) => {
+    for (const s of sessions.values()) if (s.deckId === deckId) { io.to(room(s.code)).emit('state', viewState(s)); pushRemote(s); }
+  };
+
+  function gotoSlide(s, n) {
+    const deck = deckById(s.deckId);
+    const target = Number(n);
+    if (!deck || !Number.isInteger(target) || target < 0 || target >= deck.pageCount) throw new Error('Slayt numarası geçersiz.');
+    s.current = target;
+    s.shown.add(target);
+    s.lastActivity = Date.now();
+    persistSession(s);
+    io.to(room(s.code)).emit('state', viewState(s));
+    pushRemote(s);
+    pushTeacher(s.owner);
+  }
+
+  function setBlack(s, on) {
+    s.black = !!on;
+    s.lastActivity = Date.now();
+    persistSession(s);
+    io.to(room(s.code)).emit('state', viewState(s));
+    pushRemote(s);
+    pushTeacher(s.owner);
+  }
 
   function endSession(code, reason) {
     const s = sessions.get(code);
@@ -191,6 +258,8 @@ function createApp(opts = {}) {
     storage.deleteSession(code).catch((err) => console.error('Sunum silinemedi:', err.message));
     io.to(room(code)).emit('ended', { reason });
     io.in(room(code)).socketsLeave(room(code));
+    io.to(remoteRoom(code)).emit('remote:ended', { reason });
+    io.in(remoteRoom(code)).socketsLeave(remoteRoom(code));
     pushTeacher(s.owner);
   }
 
@@ -203,17 +272,19 @@ function createApp(opts = {}) {
   // Sayfalar CSS/JS dosyalarını içerik özetiyle (?v=...) ister: yeni sürüm yayınlanınca tarayıcı ve
   // Hostinger/CDN önbelleği eski dosyayı veremez. Sayfanın kendisi her seferinde yeniden doğrulanır.
   const publicDir = path.join(__dirname, 'public');
-  const assets = ['style.css', 'teacher.js', 'viewer.js'];
+  const assets = ['style.css', 'teacher.js', 'viewer.js', 'remote.js', 'remote.css'];
   const version = crypto.createHash('sha256');
   for (const f of assets) version.update(fs.readFileSync(path.join(publicDir, f)));
   const v = version.digest('hex').slice(0, 10);
   const page = (file) => fs.readFileSync(path.join(publicDir, file), 'utf8')
-    .replace(/(href|src)="\/(style\.css|teacher\.js|viewer\.js)"/g, `$1="/$2?v=${v}"`);
+    .replace(/(href|src)="\/(style\.css|teacher\.js|viewer\.js|remote\.js|remote\.css)"/g, `$1="/$2?v=${v}"`);
   const sendPage = (html) => (req, res) => res.set('Cache-Control', 'no-cache').type('html').send(html);
   app.get(['/', '/index.html'], sendPage(page('index.html')));
   app.get(['/ogretmen', '/teacher', '/teacher.html'], sendPage(page('teacher.html')));
+  app.get(['/kumanda', '/remote.html'], sendPage(page('remote.html')));
 
   app.use(express.static(publicDir, { index: false }));
+  app.use('/vendor/jszip', express.static(path.join(path.dirname(require.resolve('jszip/package.json')), 'dist')));
   app.use('/vendor/pdfjs', express.static(path.join(path.dirname(require.resolve('pdfjs-dist/package.json')), 'legacy', 'build')));
   app.get('/health', (req, res) => res.json({ ok: true }));
 
@@ -335,6 +406,64 @@ function createApp(opts = {}) {
     await sendSlide(res, s.deckId, n);
   });
 
+  // --- Konuşmacı notları (yalnızca öğretmen ve eşleştirilmiş telefonu görür) ---
+  app.get('/api/decks/:id/notes', requireTeacher, (req, res) => {
+    const deck = ownDeck(req.params.id, req.teacher.uid);
+    if (!deck) return res.status(404).json({ error: 'Sunum bulunamadı.' });
+    res.json({ notes: Array.from({ length: deck.pageCount }, (_, i) => noteOf(deck, i)) });
+  });
+
+  app.put('/api/decks/:id/notes', requireTeacher, express.json({ limit: '5mb' }), async (req, res) => {
+    const deck = ownDeck(req.params.id, req.teacher.uid);
+    if (!deck) return res.status(404).json({ error: 'Sunum bulunamadı.' });
+    const list = req.body && req.body.notes;
+    if (!Array.isArray(list) || list.length > deck.pageCount) return res.status(400).json({ error: 'Notlar geçersiz.' });
+    deck.notes = Array.from({ length: deck.pageCount }, (_, i) => String(list[i] == null ? '' : list[i]).replace(/\r\n?/g, '\n').slice(0, MAX_NOTE));
+    if (!deck.notes.some((x) => x.trim())) delete deck.notes;
+    await storage.saveDeck(deck);
+    pushTeacher(deck.owner);
+    pushDeckSessions(deck.id);
+    res.json({ ok: true });
+  });
+
+  // --- Telefon (kumanda) eşleştirme ---
+  app.post('/api/remote/pair', express.json(), (req, res) => {
+    const token = String((req.body && req.body.token) || '');
+    const p = pairTokens.get(token);
+    pairTokens.delete(token);
+    const s = p && p.until > Date.now() ? sessions.get(p.code) : null;
+    if (!s || s.owner !== p.uid) return res.status(401).json({ error: 'QR kodun süresi dolmuş veya kullanılmış. Sunum ekranından yeni bir QR açın.' });
+    res.cookie(REMOTE_COOKIE, makeRemoteToken(s), {
+      httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: REMOTE_HOURS * 3600000, path: '/',
+    });
+    res.json({ ok: true });
+  });
+
+  app.get('/api/remote/me', (req, res) => res.json({ paired: !!remoteSessionOf(req.headers.cookie) }));
+
+  app.post('/api/remote/logout', (req, res) => {
+    res.clearCookie(REMOTE_COOKIE, { path: '/' });
+    res.json({ ok: true });
+  });
+
+  // Telefon bağlı olduğu sunumun tüm slaytlarını görebilir (sonraki slayt önizlemesi için)
+  app.get('/r/:n', async (req, res) => {
+    const s = remoteSessionOf(req.headers.cookie);
+    const deck = s && deckById(s.deckId);
+    const n = Number(req.params.n);
+    if (!deck || !Number.isInteger(n) || n < 0 || n >= deck.pageCount) return res.status(404).end();
+    await sendSlide(res, deck.id, n);
+  });
+
+  // Eşleştirme QR'ı (yalnızca öğretmen; tek kullanımlık bağlantıyı içerir)
+  app.get('/api/qr-remote/:token', requireTeacher, async (req, res) => {
+    const p = pairTokens.get(req.params.token);
+    if (!p || p.uid !== req.teacher.uid || p.until < Date.now()) return res.status(404).end();
+    const url = `${req.protocol}://${req.get('host')}/kumanda#${req.params.token}`;
+    const svg = await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });
+    res.set('Content-Type', 'image/svg+xml').set('Cache-Control', 'no-store').send(svg);
+  });
+
   // Katılım bağlantısı için QR kod (öğretmen ekranında gösterilir)
   app.get('/api/qr/:code', async (req, res) => {
     if (!/^\d{6}$/.test(req.params.code)) return res.status(400).end();
@@ -357,11 +486,30 @@ function createApp(opts = {}) {
 
   io.on('connection', (socket) => {
     const teacher = readToken(parseCookies(socket.handshake.headers.cookie)[COOKIE]);
-    socket.data = { teacher, code: null };
+    const remote = remoteSessionOf(socket.handshake.headers.cookie);
+    socket.data = { teacher, code: null, remote: remote ? { code: remote.code, epoch: remote.remoteEpoch || 0 } : null };
     if (teacher) {
       socket.join(teacherRoom(teacher.uid));
       socket.emit('teacher:state', teacherState(teacher.uid));
     }
+    if (remote) {
+      socket.join(remoteRoom(remote.code));
+      socket.emit('remote:state', remoteState(remote));
+      pushTeacher(remote.owner);
+    }
+
+    // Telefon (kumanda): ileri/geri/karartma. Sunum bitmiş veya telefonlar çıkarılmışsa reddedilir.
+    const remoteOnly = (event, handler) => {
+      socket.on(event, (payload, ack) => {
+        const reply = typeof ack === 'function' ? ack : () => {};
+        const r = socket.data.remote;
+        const s = r && sessions.get(r.code);
+        if (!s || (s.remoteEpoch || 0) !== r.epoch) return reply({ ok: false, error: 'Telefon bu sunuma bağlı değil.' });
+        try { handler(payload || {}, s); reply({ ok: true }); } catch (err) { reply({ ok: false, error: err.message }); }
+      });
+    };
+    remoteOnly('remote:goto', ({ n }, s) => gotoSlide(s, n));
+    remoteOnly('remote:black', ({ on }, s) => setBlack(s, on));
 
     const ownerOfCode = (code) => { const s = sessions.get(code); return s && s.owner; };
 
@@ -412,25 +560,37 @@ function createApp(opts = {}) {
     teacherOnly('teacher:goto', ({ code, n }, reply, uid) => {
       const s = ownSession(code, uid);
       if (!s) throw new Error('Sunum bulunamadı.');
-      const deck = deckById(s.deckId);
-      const target = Number(n);
-      if (!Number.isInteger(target) || target < 0 || target >= deck.pageCount) throw new Error('Slayt numarası geçersiz.');
-      s.current = target;
-      s.shown.add(target);
-      s.lastActivity = Date.now();
-      persistSession(s);
-      io.to(room(code)).emit('state', viewState(s));
-      pushTeacher(uid);
+      gotoSlide(s, n);
       reply({ ok: true });
     });
 
     teacherOnly('teacher:black', ({ code, on }, reply, uid) => {
       const s = ownSession(code, uid);
       if (!s) throw new Error('Sunum bulunamadı.');
-      s.black = !!on;
-      s.lastActivity = Date.now();
+      setBlack(s, on);
+      reply({ ok: true });
+    });
+
+    // Telefonu eşleştirmek için tek kullanımlık bağlantı üretir
+    teacherOnly('teacher:pair', ({ code }, reply, uid) => {
+      const s = ownSession(code, uid);
+      if (!s) throw new Error('Sunum bulunamadı.');
+      const now = Date.now();
+      for (const [k, v] of pairTokens) if (v.until < now) pairTokens.delete(k);
+      const token = crypto.randomBytes(16).toString('hex');
+      pairTokens.set(token, { code, uid, until: now + PAIR_MS });
+      reply({ ok: true, token, expiresIn: PAIR_MS });
+    });
+
+    // Bağlı tüm telefonları çıkarır (eski QR/çerezler geçersiz olur)
+    teacherOnly('teacher:unpair', ({ code }, reply, uid) => {
+      const s = ownSession(code, uid);
+      if (!s) throw new Error('Sunum bulunamadı.');
+      s.remoteEpoch = (s.remoteEpoch || 0) + 1;
+      for (const [k, v] of pairTokens) if (v.code === code) pairTokens.delete(k);
       persistSession(s);
-      io.to(room(code)).emit('state', viewState(s));
+      io.to(remoteRoom(code)).emit('remote:ended', { reason: 'unpaired' });
+      io.in(remoteRoom(code)).socketsLeave(remoteRoom(code));
       pushTeacher(uid);
       reply({ ok: true });
     });
@@ -449,7 +609,7 @@ function createApp(opts = {}) {
       deck.title = t;
       await storage.saveDeck(deck);
       pushTeacher(uid);
-      for (const s of sessions.values()) if (s.deckId === id) io.to(room(s.code)).emit('state', viewState(s));
+      pushDeckSessions(id);
       reply({ ok: true });
     });
 
@@ -463,6 +623,7 @@ function createApp(opts = {}) {
     });
 
     socket.on('disconnect', () => {
+      if (socket.data.remote) pushTeacher(ownerOfCode(socket.data.remote.code));
       if (socket.data.code) pushTeacher(ownerOfCode(socket.data.code));
     });
   });

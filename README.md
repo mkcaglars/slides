@@ -29,6 +29,11 @@ TEACHER_PASSWORD=gizliSifre npm start                               # veya/ayrı
    - Sunum kumandaları (clicker) PgUp/PgDn gönderdiği için doğrudan çalışır.
 5. **■ Sunumu bitir** ile izleyicilerde "Sunum sona erdi" görünür. Sayfayı yenilese veya kapatsa da sunum sürer; *Canlı sunumlar* listesinden geri dönülür.
 
+**Konuşmacı notları ve telefon (kumanda)**
+- PDF notları taşımaz. Notlar için PDF ile birlikte aynı sunumun **PPTX** dosyasını da bırakın: notlar tarayıcıda PPTX'ten okunur (PPTX sunucuya yüklenmez), gizli slaytlar atlanarak PDF sayfalarıyla eşleştirilir. Notlar sunum listesindeki **Notlar** düğmesiyle sonradan eklenip düzenlenebilir.
+- Sunum ekranındaki **📱 Telefon** düğmesi tek kullanımlık, 10 dk geçerli bir QR gösterir. Telefonla okutunca `/kumanda` sayfası açılır: o anki slaytın notu (yazı boyutu ayarlanabilir), o anki ve sonraki slayt, süre, ileri/geri/karartma düğmeleri. Telefon 12 saat ya da sunum bitene kadar bağlı kalır; **Bağlı telefonları çıkar** ile hepsi kapatılır.
+- Notlar yalnızca öğretmene ve eşleştirilmiş telefona gider; izleyicilere hiçbir yoldan gönderilmez.
+
 **İzleyici**
 - Kodu girer (ya da bağlantıyla doğrudan gelir), öğretmenin gösterdiği slaytı tam ekran görür. Geç katılan o anki slayttan başlar; bağlantı koparsa kendiliğinden yeniden bağlanır.
 - İzleyici sadece öğretmenin **o ana kadar gösterdiği** slaytların resmini alabilir; ilerideki slaytlara bakamaz, PDF'in tamamı izleyiciye hiç gönderilmez.
