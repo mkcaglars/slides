@@ -5,16 +5,46 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0b1120">
   <meta name="robots" content="noindex">
-  <title>Kumanda · Sunum</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%93%B1%3C/text%3E%3C/svg%3E">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Slides">
+  <title>Slides · Kumanda</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="stylesheet" href="/remote.css">
 </head>
 <body>
-  <!-- Eşleştirme / bağlanma / bitti mesajları -->
-  <section class="r-msg" id="r-msg">
+  <!-- Geçici durumlar: eşleştiriliyor, bağlanıyor -->
+  <section class="r-msg hidden" id="r-msg">
     <div class="r-msg-icon" id="r-msg-icon">📱</div>
     <h1 id="r-msg-title">Bağlanıyor…</h1>
     <p id="r-msg-text"></p>
+  </section>
+
+  <!-- Eşleştirme: uygulama içinde QR okut veya kodu gir -->
+  <section class="r-pair hidden" id="r-pair">
+    <img class="r-logo" src="/icons/icon-192.png" alt="" width="72" height="72">
+    <h1>Sunuma bağlan</h1>
+    <p class="r-pair-sub">Sunum ekranında <b>📱 Telefon</b> düğmesine basın, çıkan QR kodu okutun ya da altındaki kodu girin.</p>
+    <div class="r-notice hidden" id="r-notice"></div>
+    <button type="button" class="r-cta" id="r-scan">📷 QR kodu okut</button>
+    <div class="r-or"><span>veya kodu girin</span></div>
+    <form class="r-code-form" id="r-code-form" autocomplete="off">
+      <input class="r-code" id="r-code" inputmode="numeric" pattern="[0-9 ]*" maxlength="7" placeholder="000 000" aria-label="Telefon kodu">
+      <button type="submit" class="r-cta r-cta-alt" id="r-code-btn">Bağlan</button>
+    </form>
+    <div class="r-err" id="r-err" role="alert"></div>
+    <div class="r-install hidden" id="r-install"></div>
+  </section>
+
+  <!-- Uygulama içi QR okuyucu -->
+  <section class="r-scanner hidden" id="r-scanner" aria-label="QR okuyucu">
+    <video id="r-video" playsinline muted></video>
+    <div class="r-frame" aria-hidden="true"></div>
+    <p class="r-scan-tip" id="r-scan-tip">QR kodu çerçevenin içine getirin</p>
+    <button type="button" class="r-scan-close" id="r-scan-close">Kapat</button>
   </section>
 
   <!-- Kumanda -->
@@ -24,6 +54,7 @@
       <div class="r-stats">
         <span class="r-counter" id="r-counter"></span>
         <span class="r-timer" id="r-timer" title="Sunum süresi">00:00</span>
+        <button type="button" class="r-mode" id="r-mode" aria-pressed="false" title="Sadece notlar">📝</button>
       </div>
     </header>
     <div class="r-banner hidden" id="r-banner">Bağlantı koptu, yeniden bağlanılıyor…</div>

@@ -31,7 +31,10 @@ TEACHER_PASSWORD=gizliSifre npm start                               # veya/ayrı
 
 **Konuşmacı notları ve telefon (kumanda)**
 - PDF notları taşımaz. Notlar için PDF ile birlikte aynı sunumun **PPTX** dosyasını da bırakın: notlar tarayıcıda PPTX'ten okunur (PPTX sunucuya yüklenmez), gizli slaytlar atlanarak PDF sayfalarıyla eşleştirilir. Notlar sunum listesindeki **Notlar** düğmesiyle sonradan eklenip düzenlenebilir.
-- Sunum ekranındaki **📱 Telefon** düğmesi tek kullanımlık, 10 dk geçerli bir QR gösterir. Telefonla okutunca `/kumanda` sayfası açılır: o anki slaytın notu (yazı boyutu ayarlanabilir), o anki ve sonraki slayt, süre, ileri/geri/karartma düğmeleri. Telefon 12 saat ya da sunum bitene kadar bağlı kalır; **Bağlı telefonları çıkar** ile hepsi kapatılır.
+- Telefon için **Slides uygulaması** (PWA): telefonda bir kez `https://slides.okul.li/kumanda` açılıp ana ekrana eklenir (iPhone: Safari → Paylaş → *Ana Ekrana Ekle*; Android: *Yükle*). Uygulama simgesiyle açılır.
+- Sunum ekranındaki **📱 Telefon** düğmesi tek kullanımlık, 10 dk geçerli bir QR ve altında **6 haneli telefon kodu** gösterir. Uygulamada **📷 QR kodu okut** ile uygulamanın içinden okutulur ya da kod elle girilir (iPhone'da ana ekran uygulaması Safari'nin çerezlerini görmediği için eşleştirme uygulamanın içinde yapılır). Yeni QR eskisini geçersiz kılar; kod denemeleri IP başına 5 dakikada 10 ile sınırlıdır.
+- Kumandada o anki slaytın notu (yazı boyutu ayarlanabilir), o anki ve sonraki slayt, süre, ileri/geri/karartma düğmeleri vardır. Üstteki **📝** düğmesi *sadece notlar* moduna geçer: slaytlar ve düğmeler gizlenir, notlar tüm ekranı kaplar (seçim hatırlanır; bu modda da telefona bağlı kumanda/klavye ile ilerletilebilir).
+- Telefon 12 saat ya da sunum bitene kadar bağlı kalır; **Bağlı telefonları çıkar** ile hepsi kapatılır. Sunum bitince uygulama eşleştirme ekranına döner.
 - Notlar yalnızca öğretmene ve eşleştirilmiş telefona gider; izleyicilere hiçbir yoldan gönderilmez.
 
 **İzleyici**

@@ -337,3 +337,45 @@ test('konuşmacı notları ve telefon kumandası: notlar yalnızca öğretmene v
   assert.strictEqual((await end2).reason, 'teacher');
   assert.deepStrictEqual(await (await fetch(base + '/api/remote/me', { headers: { cookie: phone2 } })).json(), { paired: false });
 });
+
+test('telefon kodu (6 hane): tek kullanımlık, yeni QR eskisini geçersiz kılar, deneme sınırı var', async () => {
+  const c = (await portalLogin(portalJwt({ uid: 'ogretmen-41', name: 'K' }))).headers.get('set-cookie').split(';')[0];
+  const hdr = { cookie: c, 'Content-Type': 'application/json' };
+  const { deck } = await (await fetch(base + '/api/decks', { method: 'POST', headers: hdr, body: JSON.stringify({ title: 'Kod', pageCount: 1, width: 4, height: 3 }) })).json();
+  await fetch(`${base}/api/decks/${deck.id}/slides/0`, { method: 'PUT', headers: { cookie: c, 'Content-Type': 'image/jpeg' }, body: JPEG });
+  await fetch(`${base}/api/decks/${deck.id}/finish`, { method: 'POST', headers: { cookie: c } });
+  const t = client(c);
+  await once(t, 'teacher:state');
+  const { code } = await emit(t, 'teacher:start', { deckId: deck.id });
+  const pairReq = (body) => fetch(base + '/api/remote/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+
+  const first = await emit(t, 'teacher:pair', { code });
+  assert.match(first.pin, /^\d{6}$/);
+  const second = await emit(t, 'teacher:pair', { code });
+  assert.strictEqual((await pairReq({ token: first.token })).status, 401, 'yeni QR açılınca eskisi geçersiz');
+
+  const ok = await pairReq({ pin: `${second.pin.slice(0, 3)} ${second.pin.slice(3)}` });
+  assert.strictEqual(ok.status, 200, 'boşluklu kod da kabul edilir');
+  const phone = ok.headers.get('set-cookie').split(';')[0];
+  assert.deepStrictEqual(await (await fetch(base + '/api/remote/me', { headers: { cookie: phone } })).json(), { paired: true });
+  assert.strictEqual((await pairReq({ pin: second.pin })).status, 401, 'kod ikinci kez kullanılamaz');
+  assert.strictEqual((await pairReq({ token: second.token })).status, 401, 'kod kullanılınca QR da geçersiz');
+
+  // Tahmin denemesi sınırı (aynı IP'den 5 dakikada en fazla 10 deneme)
+  let last;
+  for (let i = 0; i < 12; i++) last = await pairReq({ pin: '000000' === second.pin ? '111111' : '000000' });
+  assert.strictEqual(last.status, 429);
+  await emit(t, 'teacher:end', { code });
+});
+
+test('PWA: manifest, simgeler ve service worker sunulur', async () => {
+  const m = await req('/manifest.webmanifest', { auth: false });
+  assert.strictEqual(m.status, 200);
+  const man = JSON.parse(await m.text());
+  assert.strictEqual(man.start_url, '/kumanda');
+  for (const icon of man.icons) assert.strictEqual((await req(icon.src, { auth: false })).status, 200, icon.src);
+  assert.strictEqual((await req('/icons/apple-touch-icon.png', { auth: false })).status, 200);
+  assert.strictEqual((await req('/sw.js', { auth: false })).headers.get('cache-control'), 'no-cache');
+  assert.match(await (await req('/kumanda', { auth: false })).text(), /rel="manifest"/);
+  assert.strictEqual((await req('/vendor/jsqr/jsQR.js', { auth: false })).status, 200);
+});

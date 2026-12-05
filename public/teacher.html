@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Öğretmen · Sunum</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%93%BD%3C/text%3E%3C/svg%3E">
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -180,10 +181,12 @@
     <div class="modal-card pair-card">
       <button class="modal-x" id="pair-close" type="button" aria-label="Kapat">✕</button>
       <h2 id="pair-title">📱 Telefonu bağla</h2>
-      <p class="muted">Telefonunuzun kamerasıyla okutun. Telefonda o anki slaytın notunu, sonraki slaytı ve süreyi görür, slaytları ilerletebilirsiniz. İzleyiciler notları göremez.</p>
+      <p class="muted">Slides uygulamasında <b>QR kodu okut</b>'a basın ya da kodu girin. Telefonda notları, sonraki slaytı ve süreyi görür, slaytları ilerletebilirsiniz. İzleyiciler notları göremez.</p>
       <img class="pair-qr" id="pair-qr" alt="Telefon eşleştirme QR kodu">
+      <div class="pair-pin-label">Telefon kodu</div>
+      <div class="pair-pin" id="pair-pin">··· ···</div>
       <div class="pair-meta"><span id="pair-expire"></span> · <span id="pair-count"></span></div>
-      <p class="muted" style="font-size:13px;margin:0">QR kod tek kullanımlıktır. Başka bir telefon için yenisini açın.</p>
+      <p class="muted" style="font-size:13px;margin:0">QR ve kod tek kullanımlıktır. Telefonda ilk kez mi? <b id="pair-url"></b> adresini açıp ana ekrana ekleyin.</p>
       <div class="row" style="justify-content:center;margin-top:14px">
         <button class="btn primary" id="pair-new" type="button">Yeni QR</button>
         <button class="btn ghost" id="pair-unpair" type="button">Bağlı telefonları çıkar</button>
