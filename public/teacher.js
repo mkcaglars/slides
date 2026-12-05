@@ -138,6 +138,7 @@ function renderLibrary() {
       el('td', { class: 'muted' }, new Date(d.createdAt).toLocaleDateString('tr-TR')),
       el('td', {}, el('div', { class: 'row', style: 'justify-content:flex-end;flex-wrap:nowrap' },
         d.ready && !liveDecks.has(d.id) ? el('button', { class: 'btn green small', onclick: () => startDeck(d) }, '▶ Başlat') : null,
+        d.ready ? el('button', { class: 'btn ghost small', onclick: () => openNotes(d), title: 'Konuşmacı notları' }, d.noteCount ? `Notlar (${d.noteCount})` : 'Notlar') : null,
         el('button', { class: 'btn ghost small', onclick: () => renameDeck(d) }, 'Adını değiştir'),
         el('button', { class: 'btn ghost small', disabled: liveDecks.has(d.id), onclick: () => deleteDeck(d) }, 'Sil'))))))));
 }
@@ -240,11 +241,19 @@ function resetUploader() {
   setUpState('idle');
 }
 
-function handleFile(file) {
-  if (!file || uploading) return;
-  if (isPdf(file)) return uploadPdf(file);
-  if (isSlides(file)) {
-    $('#up-guide-file').textContent = `"${file.name}" bir sunum dosyası. Sunum ekranı PDF ile çalışır.`;
+// PDF slaytlar için, aynı sunumun PPTX'i (isteğe bağlı) konuşmacı notları için kullanılır
+let pendingNotes = null;
+function handleFiles(list) {
+  const files = [...(list || [])];
+  if (!files.length || uploading) return;
+  const pdf = files.find(isPdf);
+  const pptx = files.find((f) => /\.pptx$/i.test(f.name));
+  if (pptx) pendingNotes = pptx;
+  if (pdf) return uploadPdf(pdf);
+  const slides = files.find(isSlides);
+  if (slides) {
+    $('#up-guide-file').textContent = `"${slides.name}" bir sunum dosyası. Sunum ekranı PDF ile çalışır.`;
+    $('#up-guide-notes').classList.toggle('hidden', !pendingNotes);
     setUpState('guide');
     return;
   }
@@ -300,7 +309,21 @@ async function uploadPdf(file) {
     const fin = await fetch(`/api/decks/${deck.id}/finish`, { method: 'POST' });
     if (!fin.ok) throw new Error((await fin.json().catch(() => ({}))).error || 'Yükleme tamamlanamadı.');
     lastDeckId = deck.id;
-    up.status.textContent = `${deck.pageCount} slayt yüklendi · sunmaya hazır`;
+    let noteMsg = '';
+    if (pendingNotes) {
+      const f = pendingNotes;
+      pendingNotes = null;
+      up.step.textContent = 'Notlar okunuyor';
+      try {
+        const r = await readPptxNotes(f);
+        await saveNotes(deck.id, r.notes.slice(0, deck.pageCount));
+        noteMsg = ` · ${r.notes.slice(0, deck.pageCount).filter((x) => x.trim()).length} slaytta not`;
+        if (r.notes.length !== deck.pageCount) toast(`Dikkat: PDF ${deck.pageCount} sayfa, PPTX ${r.notes.length} slayt. Notlar sırayla eşleştirildi; "Notlar"dan kontrol edin.`);
+      } catch (err) {
+        toast('Notlar okunamadı: ' + (err.message || err));
+      }
+    }
+    up.status.textContent = `${deck.pageCount} slayt yüklendi${noteMsg} · sunmaya hazır`;
     setProgress(1, 'Yüklendi');
     setUpState('done');
   } catch (err) {
@@ -315,13 +338,14 @@ async function uploadPdf(file) {
     if (task) task.destroy();
     uploading = false;
     uploadingDeckId = null;
+    pendingNotes = null;
     renderLibrary();
     up.file.value = '';
   }
 }
 
 const pickFile = () => { if (!uploading) up.file.click(); };
-up.file.addEventListener('change', (e) => handleFile(e.target.files[0]));
+up.file.addEventListener('change', (e) => handleFiles(e.target.files));
 up.drop.addEventListener('click', pickFile);
 up.drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickFile(); } });
 $('#up-cancel').addEventListener('click', () => { cancelRequested = true; up.status.textContent = 'İptal ediliyor…'; });
@@ -331,7 +355,7 @@ $('#up-start').addEventListener('click', () => {
   if (deck) { resetUploader(); startDeck(deck); }
 });
 $('#up-pick-pdf').addEventListener('click', () => { resetUploader(); pickFile(); });
-$('#up-guide-close').addEventListener('click', resetUploader);
+$('#up-guide-close').addEventListener('click', () => { pendingNotes = null; resetUploader(); });
 
 // Dosya sayfanın herhangi bir yerine sürüklenince alan vurgulanır; dışarı bırakılırsa tarayıcı PDF'i açmaz
 let dragDepth = 0;
@@ -346,7 +370,7 @@ window.addEventListener('drop', (e) => {
   up.root.classList.remove('drag-page', 'drag-over');
   const libraryOpen = !$('#v-library').classList.contains('hidden');
   if (libraryOpen && (up.root.dataset.state === 'idle' || up.root.dataset.state === 'guide' || e.target.closest('#uploader'))) {
-    handleFile(e.dataTransfer.files[0]);
+    handleFiles(e.dataTransfer.files);
   }
 });
 up.drop.addEventListener('dragover', () => up.root.classList.add('drag-over'));
@@ -369,6 +393,7 @@ function stopPresenting() {
   presenting = null;
   try { sessionStorage.removeItem('presenting'); } catch { /* yok say */ }
   closeJoinScreen();
+  closePair();
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
   showView('v-library');
 }
@@ -402,6 +427,14 @@ function renderPresenter() {
   $('#p-black').classList.toggle('active', s.black);
   $('#p-black').textContent = s.black ? '⬛ Karartmayı kaldır' : '⬛ Ekranı karart';
   $('#p-black-note').classList.toggle('hidden', !s.black);
+  const note = (s.note || '').trim();
+  $('#p-note').classList.toggle('empty', !note);
+  $('#p-note').textContent = note ? s.note : 'Bu slaytta not yok.';
+  $('#p-phone-count').classList.toggle('hidden', !s.remotes);
+  $('#p-phone-count').textContent = s.remotes || '';
+  $('#pair-count').textContent = s.remotes ? `${s.remotes} telefon bağlı` : 'Bağlı telefon yok';
+  if (s.remotes > lastRemotes && !$('#pair-modal').classList.contains('hidden')) { closePair(); toast('📱 Telefon bağlandı.'); }
+  lastRemotes = s.remotes || 0;
   $('#p-stage').style.aspectRatio = `${deck.width} / ${deck.height}`;
   if (hasNext) preload(slideUrl(deck.id, s.current + 1));
   if (s.current > 0) preload(slideUrl(deck.id, s.current - 1));
@@ -462,6 +495,8 @@ $('#back').addEventListener('click', stopPresenting);
 $('#p-stage').addEventListener('click', () => { if (document.fullscreenElement) { const s = current(); if (s) go(s.current + 1); } });
 
 document.addEventListener('keydown', (e) => {
+  const modal = document.querySelector('.modal:not(.hidden)');
+  if (modal) { if (e.key === 'Escape') { closeModals(); e.preventDefault(); } return; }
   if (!presenting || $('#v-present').classList.contains('hidden')) return;
   if (e.target.closest('input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
   const s = current();
@@ -480,5 +515,192 @@ document.addEventListener('keydown', (e) => {
   else return;
   e.preventDefault();
 });
+
+// ===================================================================== konuşmacı notları
+
+let jszipLoading = null;
+function loadJsZip() {
+  if (window.JSZip) return Promise.resolve(window.JSZip);
+  jszipLoading = jszipLoading || new Promise((resolve, reject) => {
+    const sc = document.createElement('script');
+    sc.src = '/vendor/jszip/jszip.min.js';
+    sc.onload = () => resolve(window.JSZip);
+    sc.onerror = () => reject(new Error('PPTX okuyucu yüklenemedi.'));
+    document.head.append(sc);
+  });
+  return jszipLoading;
+}
+
+const NS_A = 'http://schemas.openxmlformats.org/drawingml/2006/main';
+const NS_R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+
+// PPTX'ten slayt sırasına göre konuşmacı notlarını okur. Gizli slaytlar atlanır
+// (PowerPoint onları PDF'e de koymaz), böylece notlar PDF sayfalarıyla eşleşir.
+async function readPptxNotes(file) {
+  const JSZip = await loadJsZip();
+  let zip;
+  try { zip = await JSZip.loadAsync(file); } catch { throw new Error('Dosya PPTX olarak açılamadı.'); }
+  const xml = async (p) => {
+    const f = zip.file(p);
+    return f ? new DOMParser().parseFromString(await f.async('string'), 'application/xml') : null;
+  };
+  const resolve = (dir, target) => {
+    if (target.startsWith('/')) return target.slice(1);
+    const parts = dir.split('/');
+    for (const seg of target.split('/')) { if (seg === '..') parts.pop(); else if (seg && seg !== '.') parts.push(seg); }
+    return parts.join('/');
+  };
+  const rels = async (p) => {
+    const i = p.lastIndexOf('/');
+    const dir = p.slice(0, i);
+    const doc = await xml(`${dir}/_rels/${p.slice(i + 1)}.rels`);
+    const out = {};
+    if (doc) for (const r of doc.getElementsByTagName('Relationship')) out[r.getAttribute('Id')] = { type: r.getAttribute('Type') || '', target: resolve(dir, r.getAttribute('Target') || '') };
+    return out;
+  };
+  const noteText = (doc) => {
+    for (const sp of doc.getElementsByTagNameNS('*', 'sp')) {
+      const ph = sp.getElementsByTagNameNS('*', 'ph')[0];
+      if (!ph || ph.getAttribute('type') !== 'body') continue;
+      return [...sp.getElementsByTagNameNS(NS_A, 'p')].map((para) => {
+        let t = '';
+        for (const n of para.getElementsByTagNameNS(NS_A, '*')) {
+          if (n.localName === 't') t += n.textContent;
+          else if (n.localName === 'br') t += '\n';
+        }
+        return t;
+      }).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    }
+    return '';
+  };
+
+  const pres = await xml('ppt/presentation.xml');
+  if (!pres) throw new Error('Geçerli bir PowerPoint (PPTX) dosyası değil.');
+  const presRels = await rels('ppt/presentation.xml');
+  const notes = [];
+  let hidden = 0;
+  for (const id of pres.getElementsByTagNameNS('*', 'sldId')) {
+    const rel = presRels[id.getAttributeNS(NS_R, 'id') || id.getAttribute('r:id')];
+    if (!rel) continue;
+    const slide = await xml(rel.target);
+    if (slide && slide.documentElement.getAttribute('show') === '0') { hidden++; continue; }
+    const nrel = Object.values(await rels(rel.target)).find((r) => /\/notesSlide$/.test(r.type));
+    const nd = nrel ? await xml(nrel.target) : null;
+    notes.push(nd ? noteText(nd) : '');
+  }
+  return { notes, hidden };
+}
+
+async function saveNotes(deckId, notes) {
+  const res = await fetch(`/api/decks/${deckId}/notes`, {
+    method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ notes }),
+  });
+  if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Notlar kaydedilemedi.');
+}
+
+let notesDeck = null;
+async function openNotes(deck) {
+  const res = await fetch(`/api/decks/${deck.id}/notes`);
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) { toast(data.error || 'Notlar alınamadı.'); return; }
+  notesDeck = deck;
+  $('#notes-title').textContent = `Notlar · ${deck.title}`;
+  $('#notes-info').textContent = '';
+  $('#notes-list').replaceChildren(...data.notes.map((t, i) => el('div', { class: 'note-row' },
+    el('div', { class: 'note-thumb' }, el('img', { src: slideUrl(deck.id, i), loading: 'lazy', alt: '' }), el('span', {}, i + 1)),
+    el('textarea', { rows: 3, 'data-n': i, placeholder: `Slayt ${i + 1} için not`, 'aria-label': `Slayt ${i + 1} notu` }, t))));
+  $('#notes-modal').classList.remove('hidden');
+  const first = $('#notes-list textarea');
+  if (first) first.focus();
+}
+
+$('#notes-pptx').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f || !notesDeck) return;
+  $('#notes-info').textContent = 'Okunuyor…';
+  try {
+    const r = await readPptxNotes(f);
+    const areas = [...document.querySelectorAll('#notes-list textarea')];
+    areas.forEach((a, i) => { a.value = r.notes[i] || ''; });
+    const found = r.notes.slice(0, areas.length).filter((x) => x.trim()).length;
+    $('#notes-info').textContent = `${found} slaytta not bulundu` + (r.hidden ? ` · ${r.hidden} gizli slayt atlandı` : '')
+      + (r.notes.length !== areas.length ? ` · Dikkat: PPTX ${r.notes.length}, PDF ${areas.length} slayt` : '') + '. Kaydetmeyi unutmayın.';
+  } catch (err) {
+    $('#notes-info').textContent = 'Okunamadı: ' + (err.message || err);
+  }
+});
+
+$('#notes-save').addEventListener('click', async () => {
+  if (!notesDeck) return;
+  const notes = [...document.querySelectorAll('#notes-list textarea')].map((a) => a.value);
+  try {
+    await saveNotes(notesDeck.id, notes);
+    toast('Notlar kaydedildi.');
+    closeModals();
+  } catch (err) { toast(err.message); }
+});
+
+$('#p-edit-notes').addEventListener('click', () => {
+  const s = current();
+  const deck = s && state.decks.find((d) => d.id === s.deckId);
+  if (deck) openNotes(deck);
+});
+
+// ===================================================================== telefon (kumanda)
+
+let pairTimer = null;
+let lastRemotes = 0;
+const pad2 = (n) => String(n).padStart(2, '0');
+
+async function newPairQr() {
+  const s = current();
+  if (!s) return;
+  const res = await call('teacher:pair', { code: s.code });
+  if (!res.ok) return;
+  const qr = $('#pair-qr');
+  qr.classList.remove('expired');
+  qr.src = `/api/qr-remote/${res.token}`;
+  const until = Date.now() + res.expiresIn;
+  clearInterval(pairTimer);
+  const tick = () => {
+    const left = Math.max(0, until - Date.now());
+    $('#pair-expire').textContent = left ? `${Math.floor(left / 60000)}:${pad2(Math.floor(left / 1000) % 60)} geçerli` : 'Süresi doldu, yeni QR açın';
+    if (!left) { clearInterval(pairTimer); qr.classList.add('expired'); }
+  };
+  tick();
+  pairTimer = setInterval(tick, 1000);
+}
+
+function openPair() {
+  const s = current();
+  if (!s) return;
+  lastRemotes = s.remotes || 0;
+  $('#pair-modal').classList.remove('hidden');
+  newPairQr();
+}
+function closePair() {
+  $('#pair-modal').classList.add('hidden');
+  clearInterval(pairTimer);
+  $('#pair-qr').removeAttribute('src');
+}
+function closeModals() {
+  closePair();
+  $('#notes-modal').classList.add('hidden');
+  notesDeck = null;
+}
+
+$('#p-phone').addEventListener('click', openPair);
+$('#pair-new').addEventListener('click', newPairQr);
+$('#pair-close').addEventListener('click', closePair);
+$('#notes-close').addEventListener('click', closeModals);
+$('#notes-cancel').addEventListener('click', closeModals);
+$('#pair-unpair').addEventListener('click', async () => {
+  const s = current();
+  if (!s || !confirm('Bu sunuma bağlı tüm telefonlar çıkarılsın mı?')) return;
+  const res = await call('teacher:unpair', { code: s.code });
+  if (res.ok) { toast('Telefonlar çıkarıldı.'); newPairQr(); }
+});
+document.querySelectorAll('.modal').forEach((m) => m.addEventListener('click', (e) => { if (e.target === m) closeModals(); }));
 
 boot();

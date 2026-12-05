@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b1120">
+  <meta name="robots" content="noindex">
+  <title>Kumanda · Sunum</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22%3E%3Ctext y=%22.9em%22 font-size=%2290%22%3E%F0%9F%93%B1%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/remote.css">
+</head>
+<body>
+  <!-- Eşleştirme / bağlanma / bitti mesajları -->
+  <section class="r-msg" id="r-msg">
+    <div class="r-msg-icon" id="r-msg-icon">📱</div>
+    <h1 id="r-msg-title">Bağlanıyor…</h1>
+    <p id="r-msg-text"></p>
+  </section>
+
+  <!-- Kumanda -->
+  <main class="r-main hidden" id="r-main">
+    <header class="r-top">
+      <div class="r-title" id="r-title"></div>
+      <div class="r-stats">
+        <span class="r-counter" id="r-counter"></span>
+        <span class="r-timer" id="r-timer" title="Sunum süresi">00:00</span>
+      </div>
+    </header>
+    <div class="r-banner hidden" id="r-banner">Bağlantı koptu, yeniden bağlanılıyor…</div>
+    <div class="r-black hidden" id="r-black-note">Ekran karartıldı: izleyiciler siyah ekran görüyor</div>
+
+    <div class="r-slides">
+      <figure class="r-cur"><img id="r-cur" alt="Şu anki slayt"><figcaption>Şimdi</figcaption></figure>
+      <figure class="r-next" id="r-next-fig"><img id="r-next" alt="Sonraki slayt"><figcaption>Sonraki</figcaption></figure>
+    </div>
+
+    <section class="r-notes" aria-label="Konuşmacı notu">
+      <div class="r-notes-head">
+        <span>Notlar</span>
+        <div class="r-size">
+          <button type="button" id="r-smaller" aria-label="Yazıyı küçült">A−</button>
+          <button type="button" id="r-bigger" aria-label="Yazıyı büyüt">A+</button>
+        </div>
+      </div>
+      <div class="r-note" id="r-note"></div>
+      <details class="r-nextnote hidden" id="r-nextnote-box">
+        <summary>Sonraki slaytın notu</summary>
+        <div id="r-nextnote"></div>
+      </details>
+    </section>
+
+    <nav class="r-bar">
+      <button type="button" class="r-btn" id="r-prev" aria-label="Önceki slayt">◀</button>
+      <button type="button" class="r-btn r-btn-black" id="r-blackbtn" aria-label="Ekranı karart">⬛</button>
+      <button type="button" class="r-btn r-btn-next" id="r-nextbtn" aria-label="Sonraki slayt">▶</button>
+    </nav>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/remote.js"></script>
+</body>
+</html>

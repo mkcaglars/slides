@@ -43,7 +43,7 @@
     </div>
 
     <section class="uploader" id="uploader" data-state="idle" aria-live="polite">
-      <input type="file" id="file" accept="application/pdf,.pdf,.ppt,.pptx,.key,.odp" hidden>
+      <input type="file" id="file" accept="application/pdf,.pdf,.ppt,.pptx,.key,.odp" multiple hidden>
 
       <!-- Boş: sürükle-bırak alanı -->
       <div class="up-drop" id="dropzone" role="button" tabindex="0" aria-label="PDF sunumu seçin veya buraya sürükleyin">
@@ -55,7 +55,7 @@
         <div class="up-chips">
           <span class="chip">PDF</span><span class="chip">en fazla 500 slayt</span><span class="chip">slaytlar yalnızca size görünür</span>
         </div>
-        <div class="up-hint">PowerPoint'te <b>Dosya → Farklı Kaydet → PDF</b>. Animasyon ve videolar aktarılmaz; her slayt son haliyle gösterilir.</div>
+        <div class="up-hint">PowerPoint'te <b>Dosya → Farklı Kaydet → PDF</b>. Konuşmacı notlarını da istiyorsanız PDF ile birlikte <b>PPTX</b> dosyasını da bırakın. Animasyon ve videolar aktarılmaz.</div>
       </div>
 
       <!-- Yükleniyor / bitti / hata -->
@@ -91,6 +91,7 @@
           <li>Dosya türünden <b>PDF</b>'i seçip kaydedin.</li>
           <li>Oluşan PDF'i buraya sürükleyin.</li>
         </ol>
+        <p class="up-note hidden" id="up-guide-notes" style="color:#166534">✓ Konuşmacı notları bu PPTX'ten alınacak; PDF'i yükleyince slaytlarla eşleştirilir.</p>
         <p class="up-note">Google Slaytlar: <b>Dosya → İndir → PDF</b>. Keynote: <b>Dosya → Dışa Aktar → PDF</b>.</p>
         <div class="row">
           <button class="btn primary" id="up-pick-pdf" type="button">PDF seç</button>
@@ -115,6 +116,7 @@
         </div>
         <div class="row">
           <button class="btn dark" id="p-join" title="Katılım kodunu projeksiyonda göster">📢 Katılım ekranı</button>
+          <button class="btn dark" id="p-phone" title="Notları telefonda gör, telefondan ilerlet">📱 Telefon <span class="pill hidden" id="p-phone-count"></span></button>
           <button class="btn dark" id="p-black" title="Kısayol: B">⬛ Ekranı karart</button>
           <button class="btn dark" id="p-full" title="Kısayol: F">⛶ Tam ekran</button>
           <button class="btn red" id="p-end">■ Sunumu bitir</button>
@@ -143,6 +145,10 @@
         <div class="p-viewers" id="p-viewers">0</div>
       </div>
       <div class="p-box">
+        <div class="row between" style="margin-bottom:8px"><h3 style="margin:0">Notlar</h3><button class="btn dark small" id="p-edit-notes" type="button">Düzenle</button></div>
+        <div class="p-note" id="p-note"></div>
+      </div>
+      <div class="p-box">
         <h3>Sonraki slayt</h3>
         <img class="p-next" id="p-nextimg" alt="Sonraki slayt">
         <div class="muted" id="p-nextnote" style="color:#94a3b8;margin-top:6px"></div>
@@ -167,6 +173,40 @@
     <div class="js-code" id="js-code"></div>
     <img id="js-qr" alt="QR kod">
     <div class="js-viewers" id="js-viewers"></div>
+  </div>
+
+  <!-- Telefonu bağla -->
+  <div class="modal hidden" id="pair-modal" role="dialog" aria-modal="true" aria-labelledby="pair-title">
+    <div class="modal-card pair-card">
+      <button class="modal-x" id="pair-close" type="button" aria-label="Kapat">✕</button>
+      <h2 id="pair-title">📱 Telefonu bağla</h2>
+      <p class="muted">Telefonunuzun kamerasıyla okutun. Telefonda o anki slaytın notunu, sonraki slaytı ve süreyi görür, slaytları ilerletebilirsiniz. İzleyiciler notları göremez.</p>
+      <img class="pair-qr" id="pair-qr" alt="Telefon eşleştirme QR kodu">
+      <div class="pair-meta"><span id="pair-expire"></span> · <span id="pair-count"></span></div>
+      <p class="muted" style="font-size:13px;margin:0">QR kod tek kullanımlıktır. Başka bir telefon için yenisini açın.</p>
+      <div class="row" style="justify-content:center;margin-top:14px">
+        <button class="btn primary" id="pair-new" type="button">Yeni QR</button>
+        <button class="btn ghost" id="pair-unpair" type="button">Bağlı telefonları çıkar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Not düzenleyici -->
+  <div class="modal hidden" id="notes-modal" role="dialog" aria-modal="true" aria-labelledby="notes-title">
+    <div class="modal-card notes-card">
+      <button class="modal-x" id="notes-close" type="button" aria-label="Kapat">✕</button>
+      <h2 id="notes-title">Konuşmacı notları</h2>
+      <p class="muted" style="margin-top:0">Notlar yalnızca size ve bağladığınız telefona görünür. PowerPoint notlarını almak için aynı sunumun <b>PPTX</b> dosyasını seçin.</p>
+      <div class="row">
+        <label class="btn ghost">PPTX'ten notları al<input type="file" id="notes-pptx" accept=".pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation" hidden></label>
+        <span class="muted" id="notes-info"></span>
+      </div>
+      <div class="notes-list" id="notes-list"></div>
+      <div class="row" style="justify-content:flex-end;margin-top:12px">
+        <button class="btn ghost" id="notes-cancel" type="button">Vazgeç</button>
+        <button class="btn primary" id="notes-save" type="button">Kaydet</button>
+      </div>
+    </div>
   </div>
 
   <script src="/socket.io/socket.io.js"></script>

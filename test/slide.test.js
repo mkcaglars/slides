@@ -245,3 +245,95 @@ test('sayfalar CSS/JS dosyalarını sürüm numarasıyla ister (önbellek eski d
     }
   }
 });
+
+test('konuşmacı notları ve telefon kumandası: notlar yalnızca öğretmene ve eşleşen telefona gider', async () => {
+  const login = async (uid, name) => (await portalLogin(portalJwt({ uid, name }))).headers.get('set-cookie').split(';')[0];
+  const a = await login('ogretmen-31', 'A');
+  const b = await login('ogretmen-32', 'B');
+  const hdr = (c) => ({ cookie: c, 'Content-Type': 'application/json' });
+  const { deck } = await (await fetch(base + '/api/decks', { method: 'POST', headers: hdr(a), body: JSON.stringify({ title: 'Notlu', pageCount: 3, width: 16, height: 9 }) })).json();
+  for (let n = 0; n < 3; n++) await fetch(`${base}/api/decks/${deck.id}/slides/${n}`, { method: 'PUT', headers: { cookie: a, 'Content-Type': 'image/jpeg' }, body: JPEG });
+  await fetch(`${base}/api/decks/${deck.id}/finish`, { method: 'POST', headers: { cookie: a } });
+
+  // Notlar: yalnızca sahibi yazar/okur
+  const putNotes = (c, notes) => fetch(`${base}/api/decks/${deck.id}/notes`, { method: 'PUT', headers: hdr(c), body: JSON.stringify({ notes }) });
+  assert.strictEqual((await putNotes(b, ['x'])).status, 404, 'başkası not yazamaz');
+  assert.strictEqual((await putNotes(a, ['a', 'b', 'c', 'd'])).status, 400, 'slayt sayısından fazla not reddedilir');
+  assert.strictEqual((await putNotes(a, ['Giriş notu', '', 'Son\r\nsatır'])).status, 200);
+  assert.deepStrictEqual((await (await fetch(`${base}/api/decks/${deck.id}/notes`, { headers: { cookie: a } })).json()).notes, ['Giriş notu', '', 'Son\nsatır']);
+  assert.strictEqual((await fetch(`${base}/api/decks/${deck.id}/notes`, { headers: { cookie: b } })).status, 404);
+
+  const ta = client(a);
+  const st = await once(ta, 'teacher:state');
+  const listed = st.decks.find((d) => d.id === deck.id);
+  assert.strictEqual(listed.noteCount, 2);
+  assert.strictEqual(listed.notes, undefined, 'not metinleri listede gönderilmez');
+  const { code } = await emit(ta, 'teacher:start', { deckId: deck.id });
+
+  // İzleyici hiçbir yoldan not almaz
+  const viewer = client(false);
+  const vj = await emit(viewer, 'viewer:join', { code });
+  assert.ok(!JSON.stringify(vj).includes('Giriş notu'), 'izleyici durumu not içermez');
+
+  // Eşleştirme: yalnızca sahibi QR üretir; bağlantı tek kullanımlık
+  const tb = client(b);
+  await once(tb, 'teacher:state');
+  assert.strictEqual((await emit(tb, 'teacher:pair', { code })).ok, false, 'başkası eşleştiremez');
+  const pair = await emit(ta, 'teacher:pair', { code });
+  assert.ok(pair.ok && /^[0-9a-f]{32}$/.test(pair.token));
+  assert.strictEqual((await fetch(`${base}/api/qr-remote/${pair.token}`, { headers: { cookie: b } })).status, 404, 'QR başkasına gösterilmez');
+  assert.strictEqual((await fetch(`${base}/api/qr-remote/${pair.token}`, { headers: { cookie: a } })).status, 200);
+  const pairReq = (token) => fetch(base + '/api/remote/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token }) });
+  const paired = await pairReq(pair.token);
+  assert.strictEqual(paired.status, 200);
+  const phone = paired.headers.get('set-cookie').split(';')[0];
+  assert.strictEqual((await pairReq(pair.token)).status, 401, 'QR ikinci kez kullanılamaz');
+  assert.strictEqual((await pairReq('0'.repeat(32))).status, 401);
+
+  // Telefon çerezi öğretmen yetkisi vermez
+  assert.strictEqual((await fetch(`${base}/api/decks/${deck.id}/notes`, { headers: { cookie: phone } })).status, 401);
+  assert.strictEqual((await fetch(`${base}/api/decks/${deck.id}/slides/2`, { headers: { cookie: phone } })).status, 401);
+
+  // Telefon notu ve sonraki slaytı görür, ilerletebilir
+  const r = client(phone);
+  const rs = await once(r, 'remote:state');
+  assert.strictEqual(rs.note, 'Giriş notu');
+  assert.strictEqual(rs.current, 0);
+  assert.strictEqual((await fetch(base + rs.nextUrl, { headers: { cookie: phone } })).status, 200, 'telefon sonraki slaytı görür');
+  assert.strictEqual((await fetch(base + rs.nextUrl)).status, 404, 'çerezsiz alınamaz');
+  assert.strictEqual((await fetch(`${base}/v/${code}/1`)).status, 404, 'izleyici hâlâ ileriye bakamaz');
+
+  const viewerP = once(viewer, 'state');
+  const phoneP = once(r, 'remote:state');
+  assert.ok((await emit(r, 'remote:goto', { n: 2 })).ok);
+  const [vs, ps] = await Promise.all([viewerP, phoneP]);
+  assert.strictEqual(vs.current, 2);
+  assert.ok(!JSON.stringify(vs).includes('satır'), 'izleyiciye not gitmez');
+  assert.strictEqual(ps.note, 'Son\nsatır');
+  assert.strictEqual(ps.nextUrl, null);
+  assert.ok((await emit(r, 'remote:black', { on: true })).ok);
+  assert.strictEqual((await emit(viewer, 'remote:goto', { n: 0 })).ok, false, 'izleyici kumanda olamaz');
+
+  // Not güncellenince telefona anında gelir
+  const upd = once(r, 'remote:state');
+  await putNotes(a, ['', '', 'Yeni not']);
+  assert.strictEqual((await upd).note, 'Yeni not');
+
+  // Telefonları çıkar: eski çerez artık çalışmaz
+  const endedP = once(r, 'remote:ended');
+  assert.ok((await emit(ta, 'teacher:unpair', { code })).ok);
+  assert.strictEqual((await endedP).reason, 'unpaired');
+  assert.strictEqual((await emit(r, 'remote:goto', { n: 0 })).ok, false);
+  assert.deepStrictEqual(await (await fetch(base + '/api/remote/me', { headers: { cookie: phone } })).json(), { paired: false });
+  assert.strictEqual((await fetch(`${base}/r/0`, { headers: { cookie: phone } })).status, 404);
+
+  // Sunum bitince telefon bağlantısı da biter
+  const p2 = await emit(ta, 'teacher:pair', { code });
+  const phone2 = (await pairReq(p2.token)).headers.get('set-cookie').split(';')[0];
+  const r2 = client(phone2);
+  await once(r2, 'remote:state');
+  const end2 = once(r2, 'remote:ended');
+  await emit(ta, 'teacher:end', { code });
+  assert.strictEqual((await end2).reason, 'teacher');
+  assert.deepStrictEqual(await (await fetch(base + '/api/remote/me', { headers: { cookie: phone2 } })).json(), { paired: false });
+});
