@@ -661,12 +661,15 @@ async function newPairQr() {
   const qr = $('#pair-qr');
   qr.classList.remove('expired');
   qr.src = `/api/qr-remote/${res.token}`;
+  $('#pair-pin').textContent = `${res.pin.slice(0, 3)} ${res.pin.slice(3)}`;
+  $('#pair-pin').classList.remove('expired');
+  $('#pair-url').textContent = `${location.host}/kumanda`;
   const until = Date.now() + res.expiresIn;
   clearInterval(pairTimer);
   const tick = () => {
     const left = Math.max(0, until - Date.now());
     $('#pair-expire').textContent = left ? `${Math.floor(left / 60000)}:${pad2(Math.floor(left / 1000) % 60)} geçerli` : 'Süresi doldu, yeni QR açın';
-    if (!left) { clearInterval(pairTimer); qr.classList.add('expired'); }
+    if (!left) { clearInterval(pairTimer); qr.classList.add('expired'); $('#pair-pin').classList.add('expired'); }
   };
   tick();
   pairTimer = setInterval(tick, 1000);
@@ -683,6 +686,7 @@ function closePair() {
   $('#pair-modal').classList.add('hidden');
   clearInterval(pairTimer);
   $('#pair-qr').removeAttribute('src');
+  $('#pair-pin').textContent = '··· ···';
 }
 function closeModals() {
   closePair();

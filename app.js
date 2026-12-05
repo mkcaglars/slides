@@ -112,7 +112,14 @@ function createApp(opts = {}) {
     if (!s || s.owner !== data.uid || (s.remoteEpoch || 0) !== data.epoch) return null;
     return s;
   }
-  const pairTokens = new Map(); // tek kullanımlık QR bağlantısı -> { code, uid, until }
+  const pairTokens = new Map(); // tek kullanımlık QR bağlantısı -> { code, uid, until, pin }
+  const pairPins = new Map(); // 6 haneli telefon kodu -> QR bağlantısı (uygulamaya elle girmek için)
+  const pinAttempts = new Map(); // IP -> { count, reset } (kod tahminine karşı)
+  function dropPair(token) {
+    const p = pairTokens.get(token);
+    if (p) pairPins.delete(p.pin);
+    pairTokens.delete(token);
+  }
 
   function setAuthCookie(req, res, user) {
     res.cookie(COOKIE, makeToken(user), {
@@ -283,7 +290,10 @@ function createApp(opts = {}) {
   app.get(['/ogretmen', '/teacher', '/teacher.html'], sendPage(page('teacher.html')));
   app.get(['/kumanda', '/remote.html'], sendPage(page('remote.html')));
 
+  // PWA: manifest ve service worker her zaman yeniden doğrulanır (güncellemeler hemen gelsin)
+  app.get(['/manifest.webmanifest', '/sw.js'], (req, res, next) => { res.set('Cache-Control', 'no-cache'); next(); });
   app.use(express.static(publicDir, { index: false }));
+  app.use('/vendor/jsqr', express.static(path.join(path.dirname(require.resolve('jsqr/package.json')), 'dist')));
   app.use('/vendor/jszip', express.static(path.join(path.dirname(require.resolve('jszip/package.json')), 'dist')));
   app.use('/vendor/pdfjs', express.static(path.join(path.dirname(require.resolve('pdfjs-dist/package.json')), 'legacy', 'build')));
   app.get('/health', (req, res) => res.json({ ok: true }));
@@ -427,10 +437,20 @@ function createApp(opts = {}) {
   });
 
   // --- Telefon (kumanda) eşleştirme ---
+  // QR'daki bağlantıyla ({ token }) ya da 6 haneli telefon koduyla ({ pin }) eşleşir; ikisi de tek kullanımlık
   app.post('/api/remote/pair', express.json(), (req, res) => {
-    const token = String((req.body && req.body.token) || '');
+    let token = String((req.body && req.body.token) || '');
+    if (!token && req.body && req.body.pin != null) {
+      const now = Date.now();
+      for (const [ip, v] of pinAttempts) if (now > v.reset) pinAttempts.delete(ip);
+      const a = pinAttempts.get(req.ip) || { count: 0, reset: now + 5 * 60000 };
+      if (++a.count > 10) return res.status(429).json({ error: 'Çok fazla deneme. Birkaç dakika sonra tekrar deneyin veya QR okutun.' });
+      pinAttempts.set(req.ip, a);
+      token = pairPins.get(String(req.body.pin).replace(/\D/g, '')) || '';
+      if (!token) return res.status(401).json({ error: 'Kod hatalı veya süresi dolmuş. Sunum ekranındaki kodu kontrol edin.' });
+    }
     const p = pairTokens.get(token);
-    pairTokens.delete(token);
+    dropPair(token);
     const s = p && p.until > Date.now() ? sessions.get(p.code) : null;
     if (!s || s.owner !== p.uid) return res.status(401).json({ error: 'QR kodun süresi dolmuş veya kullanılmış. Sunum ekranından yeni bir QR açın.' });
     res.cookie(REMOTE_COOKIE, makeRemoteToken(s), {
@@ -576,10 +596,14 @@ function createApp(opts = {}) {
       const s = ownSession(code, uid);
       if (!s) throw new Error('Sunum bulunamadı.');
       const now = Date.now();
-      for (const [k, v] of pairTokens) if (v.until < now) pairTokens.delete(k);
+      // Süresi dolanlar ve bu sunumun önceki QR'ı geçersiz olur: her sunumda tek geçerli QR/kod
+      for (const [k, v] of pairTokens) if (v.until < now || v.code === code) dropPair(k);
       const token = crypto.randomBytes(16).toString('hex');
-      pairTokens.set(token, { code, uid, until: now + PAIR_MS });
-      reply({ ok: true, token, expiresIn: PAIR_MS });
+      let pin;
+      do { pin = String(crypto.randomInt(0, 1000000)).padStart(6, '0'); } while (pairPins.has(pin));
+      pairTokens.set(token, { code, uid, until: now + PAIR_MS, pin });
+      pairPins.set(pin, token);
+      reply({ ok: true, token, pin, expiresIn: PAIR_MS });
     });
 
     // Bağlı tüm telefonları çıkarır (eski QR/çerezler geçersiz olur)
@@ -587,7 +611,7 @@ function createApp(opts = {}) {
       const s = ownSession(code, uid);
       if (!s) throw new Error('Sunum bulunamadı.');
       s.remoteEpoch = (s.remoteEpoch || 0) + 1;
-      for (const [k, v] of pairTokens) if (v.code === code) pairTokens.delete(k);
+      for (const [k, v] of pairTokens) if (v.code === code) dropPair(k);
       persistSession(s);
       io.to(remoteRoom(code)).emit('remote:ended', { reason: 'unpaired' });
       io.in(remoteRoom(code)).socketsLeave(remoteRoom(code));
