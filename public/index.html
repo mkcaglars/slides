@@ -28,6 +28,16 @@
         <button class="btn dark small" id="v-leave">Çık</button>
       </div>
     </div>
+    <div class="finish hidden" id="finish">
+      <button type="button" class="finish-btn" id="finish-btn">
+        <span id="finish-label">✋ Bitirdim</span>
+        <span class="finish-badge hidden" id="finish-count" title="Bitiren kişi sayısı"></span>
+      </button>
+      <div class="finish-timer hidden" id="finish-timer" role="timer" aria-live="polite">
+        <span class="finish-sec" id="finish-sec"></span>
+        <div class="finish-track"><div class="finish-fill" id="finish-fill"></div></div>
+      </div>
+    </div>
     <div class="stage" id="stage">
       <img id="slide" alt="" draggable="false">
       <div class="blackout hidden" id="blackout">Öğretmen ekranı kısa süreliğine kararttı</div>

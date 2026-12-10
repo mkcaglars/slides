@@ -8,6 +8,15 @@
   let wantCode = (params.get('kod') || params.get('code') || '').replace(/\D/g, '');
   let loadToken = 0;
   let lastUrl = null;
+  let lastState = null;
+
+  // Tarayıcıya özel kimlik: sayfa yenilense de "Bitirdim" sırası korunur, tekrar sayılmaz
+  let vid = '';
+  try { vid = localStorage.getItem('slideVid') || ''; } catch { /* yok say */ }
+  if (!/^[a-z0-9]{16}$/.test(vid)) {
+    vid = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('');
+    try { localStorage.setItem('slideVid', vid); } catch { /* yok say */ }
+  }
 
   function show(id) {
     $('#s-join').classList.toggle('hidden', id !== 's-join');
@@ -34,6 +43,8 @@
     $('#v-count').textContent = `${state.current + 1} / ${state.total}`;
     document.title = `${state.title} · Sunum`;
     $('#blackout').classList.toggle('hidden', !state.black);
+    lastState = state;
+    renderFinish();
     if (state.url === lastUrl) return;
     const token = ++loadToken;
     const img = new Image();
@@ -55,7 +66,7 @@
       return;
     }
     $('#join-btn').disabled = true;
-    socket.emit('viewer:join', { code }, (res) => {
+    socket.emit('viewer:join', { code, vid }, (res) => {
       $('#join-btn').disabled = false;
       if (!res || !res.ok) {
         if (joinedCode) { ended('Sunum sona erdi.'); return; }
@@ -71,13 +82,87 @@
       $('#join-error').textContent = '';
       overlay(null);
       show('s-view');
+      myRank = res.rank || 0;
+      mySlide = res.state.current;
       render(res.state);
       wakeBar();
     });
   }
 
+  // --- "Bitirdim" ---------------------------------------------------------
+  // İlk basan 15 sn'lik geri sayımı başlatır; sonra basanlar süreyi değiştiremez, sadece sayıyı artırır.
+  let myRank = 0;
+  let mySlide = -1;
+  let endAt = null;
+  let tick = null;
+  let lastCount = 0;
+  let sending = false;
+
+  function stopTick() { clearInterval(tick); tick = null; }
+
+  function drawTimer() {
+    const f = lastState && lastState.finish;
+    if (!f || endAt == null) return;
+    const left = Math.max(0, endAt - Date.now());
+    const sec = Math.ceil(left / 1000);
+    const timer = $('#finish-timer');
+    const hasNext = lastState.current + 1 < lastState.total;
+    $('#finish-sec').textContent = left > 0 ? String(sec) : (hasNext ? 'Slayt değişiyor…' : 'Süre doldu');
+    $('#finish-fill').style.transform = `scaleX(${f.duration ? left / f.duration : 0})`;
+    timer.classList.toggle('urgent', left > 0 && sec <= 5);
+    timer.classList.toggle('over', left <= 0);
+    if (left <= 0) stopTick();
+  }
+
+  function renderFinish() {
+    const st = lastState;
+    const f = st && st.finish;
+    const on = !!(f && f.on && !st.black && joinedCode);
+    document.body.classList.toggle('finish-on', on);
+    $('#finish').classList.toggle('hidden', !on);
+    if (!on) { stopTick(); endAt = null; lastCount = 0; return; }
+    if (mySlide !== st.current) { myRank = 0; mySlide = st.current; }
+
+    const badge = $('#finish-count');
+    badge.classList.toggle('hidden', !f.count);
+    badge.textContent = f.count || '';
+    if (f.count > lastCount) { badge.classList.remove('pop'); void badge.offsetWidth; badge.classList.add('pop'); }
+    lastCount = f.count;
+
+    const btn = $('#finish-btn');
+    const over = f.remaining === 0;
+    btn.classList.toggle('done', !!myRank);
+    btn.classList.toggle('closed', !myRank && over);
+    btn.setAttribute('aria-disabled', String(!!myRank || over));
+    $('#finish-label').textContent = myRank ? `✓ Bitirdin · ${myRank}.` : over ? 'Süre doldu' : '✋ Bitirdim';
+
+    if (f.remaining == null) { stopTick(); endAt = null; $('#finish-timer').classList.add('hidden'); return; }
+    const target = Date.now() + f.remaining;
+    // Aynı turda sunucudan gelen her durumda saati oynatma (yarım saniyeden az fark yok sayılır)
+    if (endAt == null || Math.abs(endAt - target) > 500) endAt = target;
+    $('#finish-timer').classList.remove('hidden');
+    drawTimer();
+    if (!tick && endAt > Date.now()) tick = setInterval(drawTimer, 200);
+  }
+
+  $('#finish-btn').addEventListener('click', () => {
+    const st = lastState;
+    if (!st || myRank || sending || (st.finish && st.finish.remaining === 0)) return;
+    sending = true;
+    socket.emit('viewer:done', {}, (res) => {
+      sending = false;
+      if (!res || !res.ok) return;
+      myRank = res.rank;
+      mySlide = res.slide;
+      if (navigator.vibrate) navigator.vibrate(30);
+      renderFinish();
+    });
+  });
+
   function ended(msg) {
     joinedCode = null;
+    lastState = null;
+    renderFinish();
     wantCode = '';
     lastUrl = null;
     try { sessionStorage.removeItem('slideCode'); } catch { /* yok say */ }
@@ -90,6 +175,8 @@
   function leave() {
     socket.emit('viewer:leave');
     joinedCode = null;
+    lastState = null;
+    renderFinish();
     wantCode = '';
     lastUrl = null;
     try { sessionStorage.removeItem('slideCode'); } catch { /* yok say */ }

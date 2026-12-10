@@ -88,6 +88,46 @@ body.viewer { background: var(--bg); color: #fff; }
 .viewer-bar.faded { opacity: 0; pointer-events: none; }
 .viewer-bar .title { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .viewer-bar .actions { display: flex; gap: 6px; flex: none; }
+/* --- "Bitirdim" düğmesi ve geri sayım (izleyici) --- */
+.finish {
+  position: fixed; top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); z-index: 6;
+  display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none;
+}
+.finish > * { pointer-events: auto; }
+body.finish-on .stage { top: 64px; }
+body.finish-on .stage img { max-height: calc(100vh - 64px); }
+/* Dar ekranda düğme en üstte kalır, başlık çubuğu altına iner */
+@media (max-width: 640px) { body.finish-on .viewer-bar { top: 60px; background: linear-gradient(rgba(0,0,0,.55), rgba(0,0,0,0)); } }
+.finish-btn {
+  position: relative; display: inline-flex; align-items: center; gap: 10px; height: 48px; padding: 0 22px; border: 0; border-radius: 999px;
+  font: inherit; font-size: 18px; font-weight: 800; color: #fff; cursor: pointer; white-space: nowrap;
+  background: linear-gradient(135deg, #22c55e, #16a34a); box-shadow: 0 8px 24px -8px rgba(34,197,94,.7);
+  transition: transform .12s, background .2s, box-shadow .2s;
+}
+.finish-btn:active { transform: scale(.96); }
+.finish-btn:focus-visible { outline: 3px solid #bbf7d0; outline-offset: 2px; }
+.finish-btn.done { background: #1e293b; color: #86efac; box-shadow: inset 0 0 0 2px #22c55e; cursor: default; }
+.finish-btn.closed { background: #1e293b; color: #94a3b8; box-shadow: none; cursor: default; }
+.finish-badge {
+  display: inline-grid; place-items: center; min-width: 28px; height: 28px; padding: 0 8px; border-radius: 999px;
+  background: #fff; color: #15803d; font-size: 15px; font-weight: 900; font-variant-numeric: tabular-nums;
+}
+.finish-btn.done .finish-badge, .finish-btn.closed .finish-badge { background: #22c55e; color: #052e16; }
+.finish-badge.pop { animation: finish-pop .35s ease-out; }
+@keyframes finish-pop { 0% { transform: scale(1); } 40% { transform: scale(1.45); } 100% { transform: scale(1); } }
+.finish-timer {
+  display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 150px; padding: 8px 18px 10px; border-radius: 16px;
+  background: rgba(15,23,42,.88); backdrop-filter: blur(6px); box-shadow: 0 10px 30px -10px rgba(0,0,0,.6);
+}
+.finish-sec { font-size: 34px; font-weight: 900; line-height: 1; font-variant-numeric: tabular-nums; color: #fbbf24; }
+.finish-track { width: 100%; height: 6px; border-radius: 999px; background: rgba(255,255,255,.15); overflow: hidden; }
+.finish-fill { height: 100%; width: 100%; background: #fbbf24; border-radius: inherit; transform-origin: left; }
+.finish-timer.urgent .finish-sec { color: #f87171; animation: finish-pulse 1s ease-in-out infinite; }
+.finish-timer.urgent .finish-fill { background: #f87171; }
+.finish-timer.over .finish-sec { font-size: 18px; color: #cbd5e1; animation: none; }
+@keyframes finish-pulse { 50% { transform: scale(1.12); } }
+@media (prefers-reduced-motion: reduce) { .finish-badge.pop, .finish-timer.urgent .finish-sec { animation: none; } }
+
 .spinner { width: 44px; height: 44px; border: 5px solid rgba(255,255,255,.25); border-top-color: #fff; border-radius: 50%; animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
@@ -297,3 +337,23 @@ body.presenting .topbar { background: #020617; }
 .pair-pin-label { font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
 .pair-pin { font-size: 40px; font-weight: 900; letter-spacing: .12em; font-variant-numeric: tabular-nums; line-height: 1.1; margin-bottom: 8px; }
 .pair-pin.expired { opacity: .25; text-decoration: line-through; }
+
+/* --- "Bitirdim" (öğretmen ekranı; tam ekranda projeksiyonda da görünür) --- */
+#p-finish.active { background: #16a34a; color: #fff; }
+.p-fin {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 2;
+  display: grid; grid-template-columns: auto auto auto; align-items: center; column-gap: 14px; row-gap: 6px;
+  padding: 8px 10px 10px 16px; border-radius: 16px; background: rgba(15,23,42,.9); color: #fff; box-shadow: 0 10px 30px -10px rgba(0,0,0,.6);
+  font-variant-numeric: tabular-nums;
+}
+.p-fin-count { font-size: 20px; font-weight: 800; color: #86efac; white-space: nowrap; }
+.p-fin-sec { font-size: 34px; font-weight: 900; color: #fbbf24; min-width: 1.6em; text-align: center; line-height: 1; }
+.p-fin.urgent .p-fin-sec { color: #f87171; }
+.p-fin.over .p-fin-sec { font-size: 16px; color: #cbd5e1; min-width: 0; }
+.p-fin-x { width: 30px; height: 30px; border: 0; border-radius: 9px; background: rgba(255,255,255,.12); color: #fff; font-weight: 900; cursor: pointer; }
+.p-fin-x:hover { background: rgba(255,255,255,.22); }
+.p-fin-track { grid-column: 1 / -1; height: 6px; border-radius: 999px; background: rgba(255,255,255,.15); overflow: hidden; }
+.p-fin-fill { height: 100%; background: #fbbf24; transform-origin: left; }
+.p-fin.urgent .p-fin-fill { background: #f87171; }
+.p-fin.waiting .p-fin-sec, .p-fin.waiting .p-fin-track, .p-fin.waiting .p-fin-x { display: none; }
+.p-stage:fullscreen .p-fin { top: 24px; transform: translateX(-50%) scale(1.4); transform-origin: top center; }

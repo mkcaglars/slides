@@ -118,6 +118,7 @@
         <div class="row">
           <button class="btn dark" id="p-join" title="Katılım kodunu projeksiyonda göster">📢 Katılım ekranı</button>
           <button class="btn dark" id="p-phone" title="Notları telefonda gör, telefondan ilerlet">📱 Telefon <span class="pill hidden" id="p-phone-count"></span></button>
+          <button class="btn dark" id="p-finish" title="İzleyicilerde &quot;Bitirdim&quot; düğmesini aç/kapat (kısayol: D)">✋ Bitirdim düğmesi</button>
           <button class="btn dark" id="p-black" title="Kısayol: B">⬛ Ekranı karart</button>
           <button class="btn dark" id="p-full" title="Kısayol: F">⛶ Tam ekran</button>
           <button class="btn red" id="p-end">■ Sunumu bitir</button>
@@ -125,6 +126,12 @@
       </div>
       <div class="p-stage" id="p-stage">
         <img id="p-current" alt="Şu anki slayt">
+        <div class="p-fin hidden" id="p-fin">
+          <span class="p-fin-count" id="p-fin-count"></span>
+          <span class="p-fin-sec" id="p-fin-sec"></span>
+          <button type="button" class="p-fin-x" id="p-fin-cancel" title="Geri sayımı durdur">✕</button>
+          <div class="p-fin-track"><div class="p-fin-fill" id="p-fin-fill"></div></div>
+        </div>
         <div class="black-note hidden" id="p-black-note">Ekran karartıldı — izleyiciler siyah ekran görüyor</div>
       </div>
       <div class="p-controls">
@@ -159,7 +166,7 @@
         <kbd>→</kbd> <kbd>Boşluk</kbd> <kbd>PgDn</kbd> ileri ·
         <kbd>←</kbd> <kbd>PgUp</kbd> geri ·
         <kbd>Home</kbd>/<kbd>End</kbd> ilk/son ·
-        <kbd>B</kbd> <kbd>Tab</kbd> karart · <kbd>F</kbd> tam ekran.
+        <kbd>B</kbd> <kbd>Tab</kbd> karart · <kbd>F</kbd> tam ekran · <kbd>D</kbd> Bitirdim düğmesi.
         Sunum kumandaları (clicker) da çalışır.
       </div>
     </aside>

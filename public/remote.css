@@ -159,3 +159,13 @@ body.notes-only .r-note { padding: 16px 18px 24px; }
   body.notes-only .r-main { display: flex; }
 }
 @media (prefers-reduced-motion: reduce) { .r-frame::after { animation: none; } }
+
+/* --- "Bitirdim" durumu --- */
+#r-fin[aria-pressed="true"] { background: #16a34a; border-color: #16a34a; }
+.r-finbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 12px; border-radius: 10px;
+  background: rgba(34,197,94,.12); border: 1px solid rgba(34,197,94,.4); color: #86efac; font-size: 14px; font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.r-finbar b { color: #fbbf24; font-size: 18px; }
+.r-finbar.urgent b { color: #f87171; }
