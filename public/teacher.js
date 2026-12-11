@@ -536,7 +536,64 @@ function toggleFinish() {
 }
 
 $('#p-finish').addEventListener('click', toggleFinish);
+// --- Kumanda (clicker) tuşu: ses +/- tuşları varsayılan, istenirse başka bir tuş atanır ---
+const VOLUME_KEYS = ['AudioVolumeUp', 'AudioVolumeDown', 'VolumeUp', 'VolumeDown'];
+const NAV_KEYS = ['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter', 'ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace', 'Home', 'End', 'Escape', 'Tab', 'b', 'B', '.', 'f', 'F'];
+let learningKey = false;
+let learnTimer = null;
+
+function savedFinishKey() {
+  try { return JSON.parse(localStorage.getItem('finishKey') || 'null'); } catch { return null; }
+}
+const keyName = (k) => ({ AudioVolumeUp: 'Ses +', AudioVolumeDown: 'Ses −', VolumeUp: 'Ses +', VolumeDown: 'Ses −', AudioVolumeMute: 'Sessiz', ' ': 'Boşluk' }[k] || k);
+
+function isFinishKey(e) {
+  if (e.key === 'd' || e.key === 'D' || VOLUME_KEYS.includes(e.key)) return true;
+  const saved = savedFinishKey();
+  return !!saved && ((saved.key && saved.key !== 'Unidentified' && e.key === saved.key) || (saved.code && e.code === saved.code));
+}
+
+function startLearnKey() {
+  learningKey = true;
+  toast('⌨ Kumandada ✋ Bitirdim için kullanacağınız tuşa basın… (Esc: vazgeç)');
+  clearTimeout(learnTimer);
+  learnTimer = setTimeout(() => {
+    if (!learningKey) return;
+    learningKey = false;
+    toast('Tuş algılanmadı. Bu kumanda düğmesi tarayıcıya ulaşmıyor olabilir; D tuşu ve ✋ düğmesi her zaman çalışır.');
+  }, 10000);
+}
+
+// Tuş öğrenme modu: diğer kısayollardan önce yakala
+document.addEventListener('keydown', (e) => {
+  if (!learningKey) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
+  learningKey = false;
+  clearTimeout(learnTimer);
+  if (e.key === 'Escape') { toast('Vazgeçildi.'); return; }
+  if (NAV_KEYS.includes(e.key)) { toast(`"${keyName(e.key)}" zaten slayt geçişi/karartma için kullanılıyor; başka bir tuş seçin.`); return; }
+  try { localStorage.setItem('finishKey', JSON.stringify({ key: e.key, code: e.code })); } catch { /* yok say */ }
+  updateFinishTitle();
+  toast(`✓ "${keyName(e.key || e.code)}" tuşu artık ✋ Bitirdim'i açıp kapatır.`);
+}, true);
+
+function updateFinishTitle() {
+  const saved = savedFinishKey();
+  const extra = saved && !VOLUME_KEYS.includes(saved.key) ? `, ${keyName(saved.key || saved.code)}` : '';
+  $('#p-finish').title = `İzleyicilerde "Bitirdim" düğmesini aç/kapat (kısayol: D, kumandada Ses +/−${extra})`;
+}
+updateFinishTitle();
+
 $('#p-finish-sec').addEventListener('change', (e) => {
+  if (e.target.value === 'key') {
+    const s = current();
+    e.target.value = String((s && s.finish && s.finish.seconds) || savedFinishSec());
+    e.target.blur();
+    startLearnKey();
+    return;
+  }
   const seconds = Number(e.target.value);
   try { localStorage.setItem('finishSec', String(seconds)); } catch { /* yok say */ }
   const s = current();
@@ -580,6 +637,12 @@ document.addEventListener('keydown', (e) => {
   const s = current();
   if (!s) return;
   const k = e.key;
+  // Kumandanın ses tuşu (veya atanan tuş): basılı tutunca tekrar tekrar açıp kapatmasın
+  if (isFinishKey(e) && $('#join-screen').classList.contains('hidden')) {
+    e.preventDefault();
+    if (!e.repeat) toggleFinish();
+    return;
+  }
   if (!$('#join-screen').classList.contains('hidden')) {
     if (k === 'Escape' || k === 'ArrowRight' || k === ' ' || k === 'PageDown' || k === 'Enter') { closeJoinScreen(); e.preventDefault(); }
     return;
@@ -590,7 +653,6 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'End') go(s.total - 1);
   else if (k === 'b' || k === 'B' || k === '.' || k === 'Tab') toggleBlack();
   else if (k === 'f' || k === 'F') toggleFull();
-  else if (k === 'd' || k === 'D') toggleFinish();
   else return;
   e.preventDefault();
 });
