@@ -538,7 +538,9 @@ function toggleFinish() {
 $('#p-finish').addEventListener('click', toggleFinish);
 // --- Kumanda (clicker) tuşu: ses +/- tuşları varsayılan, istenirse başka bir tuş atanır ---
 const VOLUME_KEYS = ['AudioVolumeUp', 'AudioVolumeDown', 'VolumeUp', 'VolumeDown'];
-const NAV_KEYS = ['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter', 'ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace', 'Home', 'End', 'Escape', 'Tab', 'b', 'B', '.', 'f', 'F'];
+// Kumandanın karartma (boş ekran) düğmesi B / . / Tab gönderir: bu düğme Bitirdim'i açıp kapatır
+const BLANK_KEYS = ['b', 'B', '.', 'Tab'];
+const NAV_KEYS = ['ArrowRight', 'ArrowDown', 'PageDown', ' ', 'Enter', 'ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace', 'Home', 'End', 'Escape', 'k', 'K', 'f', 'F'];
 let learningKey = false;
 let learnTimer = null;
 
@@ -548,7 +550,7 @@ function savedFinishKey() {
 const keyName = (k) => ({ AudioVolumeUp: 'Ses +', AudioVolumeDown: 'Ses −', VolumeUp: 'Ses +', VolumeDown: 'Ses −', AudioVolumeMute: 'Sessiz', ' ': 'Boşluk' }[k] || k);
 
 function isFinishKey(e) {
-  if (e.key === 'd' || e.key === 'D' || VOLUME_KEYS.includes(e.key)) return true;
+  if (e.key === 'd' || e.key === 'D' || BLANK_KEYS.includes(e.key) || VOLUME_KEYS.includes(e.key)) return true;
   const saved = savedFinishKey();
   return !!saved && ((saved.key && saved.key !== 'Unidentified' && e.key === saved.key) || (saved.code && e.code === saved.code));
 }
@@ -582,7 +584,7 @@ document.addEventListener('keydown', (e) => {
 function updateFinishTitle() {
   const saved = savedFinishKey();
   const extra = saved && !VOLUME_KEYS.includes(saved.key) ? `, ${keyName(saved.key || saved.code)}` : '';
-  $('#p-finish').title = `İzleyicilerde "Bitirdim" düğmesini aç/kapat (kısayol: D, kumandada Ses +/−${extra})`;
+  $('#p-finish').title = `İzleyicilerde "Bitirdim" düğmesini aç/kapat (kumandanın karartma düğmesi, B, D${extra})`;
 }
 updateFinishTitle();
 
@@ -651,7 +653,7 @@ document.addEventListener('keydown', (e) => {
   else if (['ArrowLeft', 'ArrowUp', 'PageUp', 'Backspace', 'p', 'P'].includes(k)) go(s.current - 1);
   else if (k === 'Home') go(0);
   else if (k === 'End') go(s.total - 1);
-  else if (k === 'b' || k === 'B' || k === '.' || k === 'Tab') toggleBlack();
+  else if (k === 'k' || k === 'K') toggleBlack();
   else if (k === 'f' || k === 'F') toggleFull();
   else return;
   e.preventDefault();

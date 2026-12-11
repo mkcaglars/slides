@@ -25,13 +25,13 @@ TEACHER_PASSWORD=gizliSifre npm start                               # veya/ayrı
 3. **▶ Başlat** ile sunum başlar ve 6 haneli kod üretilir. Projeksiyonda kod, adres ve QR kodun büyük gösterildiği **Katılım ekranı** açılır.
 4. Sunucu ekranında o anki slayt, sonraki slayt önizlemesi, küçük resim şeridi, izleyici sayısı ve kod görünür.
    - İleri: `→` `↓` `Boşluk` `PgDn` `Enter` · Geri: `←` `↑` `PgUp` · İlk/son: `Home`/`End`
-   - `B` / `Tab` / `.` ekranı karartır (izleyiciler siyah ekran görür) · `F` tam ekran (projeksiyon için; tam ekranda slayta tıklamak ilerletir)
+   - `K` veya **⬛ Ekranı karart** düğmesi ekranı karartır (izleyiciler siyah ekran görür) · `F` tam ekran (projeksiyon için; tam ekranda slayta tıklamak ilerletir)
    - Sunum kumandaları (clicker) PgUp/PgDn gönderdiği için doğrudan çalışır.
 5. **■ Sunumu bitir** ile izleyicilerde "Sunum sona erdi" görünür. Sayfayı yenilese veya kapatsa da sunum sürer; *Canlı sunumlar* listesinden geri dönülür.
 
 **✋ Bitirdim (uygulama adımları için geri sayım)**
-- Sunum ekranındaki **✋ Bitirdim** düğmesi (kısayol `D`, ya da telefondaki ✋) izleyici ekranlarının en üstüne yeşil bir **Bitirdim** düğmesi ekler.
-- Sunum kumandasının (clicker) **ses + / ses −** tuşu da Bitirdim'i açıp kapatır. Kumandanızın düğmesi farklı bir tuş gönderiyorsa süre listesindeki **⌨ Kumanda tuşu ata…** ile o düğmeye basarak atayın (slayt geçiş tuşları atanamaz; atama tarayıcıda hatırlanır). Windows'ta ses tuşu bilgisayarın sesini de değiştirebilir; bu engellenemez, istenirse başka bir tuş atanabilir.
+- Sunum ekranındaki **✋ Bitirdim** düğmesi (kumandanın **karartma düğmesi** — `B` / `.` / `Tab` —, `D` tuşu ya da telefondaki ✋) izleyici ekranlarının en üstüne yeşil bir **Bitirdim** düğmesi ekler.
+- Kumandanın (clicker) karartma düğmesi bu yüzden ekranı karartmaz; karartma için ekrandaki düğme ya da `K` kullanılır. Ses +/− tuşları da denenir ama çoğu kumandada tarayıcıya ulaşmaz. Başka bir düğme kullanmak için süre listesindeki **⌨ Kumanda tuşu ata…** ile o düğmeye basarak atayın (slayt geçiş tuşları atanamaz; atama tarayıcıda hatırlanır).
 - Sürenin varsayılanı 15 sn'dir; düğmenin yanındaki listeden 5 sn – 5 dk arası seçilebilir. Seçim tarayıcıda hatırlanır; sayım sürerken değiştirilirse o sayım aynen biter, yeni süre sonraki turdan geçerli olur.
 - İlk basan öğrenci geri sayımı başlatır; sayaç düğmenin altında herkeste (ve öğretmen ekranında, tam ekranda projeksiyonda) görünür. Sonradan basanlar sayacı sıfırlayamaz; düğmenin yanındaki rozet 2, 3, 4… diye artar, basan öğrenci kendi sırasını görür (*✓ Bitirdin · 3.*). Aynı öğrenci iki kez sayılmaz, sayfayı yenilese de sırası korunur.
 - Süre bitince slayt kendiliğinden ilerler ve yeni slaytta tur sıfırlanır. Son slaytta yalnızca "Süre doldu" görünür. Öğretmen sayacı ✕ ile durdurabilir; slaydı elle değiştirmek de turu sıfırlar. Ekran karartılmışken düğme gizlenir.
