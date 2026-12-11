@@ -498,17 +498,30 @@ function drawFinish() {
 function renderFinish(s) {
   const f = s.finish || { on: false };
   $('#p-finish').classList.toggle('active', !!f.on);
-  $('#p-finish').textContent = f.on ? '✋ Bitirdim: açık' : '✋ Bitirdim düğmesi';
+  $('#p-finish').textContent = f.on ? '✋ Bitirdim ✓' : '✋ Bitirdim';
   const box = $('#p-fin');
   box.classList.toggle('hidden', !f.on || s.black);
   const running = f.on && f.remaining != null;
   box.classList.toggle('waiting', !running);
-  $('#p-fin-count').textContent = f.count ? `✋ ${f.count} kişi bitirdi` : '✋ İlk bitiren bekleniyor';
+  $('#p-fin-count').textContent = f.count ? `✋ ${f.count} kişi bitirdi` : `✋ İlk bitiren bekleniyor · ${fmtSec(f.seconds || savedFinishSec())}`;
+  const sel = $('#p-finish-sec');
+  const secs = String(f.seconds || savedFinishSec());
+  if (document.activeElement !== sel && sel.value !== secs) {
+    if (![...sel.options].some((o) => o.value === secs)) sel.add(new Option(fmtSec(Number(secs)), secs));
+    sel.value = secs;
+  }
   if (!running) { clearInterval(finTick); finTick = null; finEndAt = null; return; }
   const target = Date.now() + f.remaining;
   if (finEndAt == null || Math.abs(finEndAt - target) > 500) finEndAt = target;
   drawFinish();
   if (!finTick && finEndAt > Date.now()) finTick = setInterval(drawFinish, 200);
+}
+
+const fmtSec = (n) => (n >= 60 && n % 30 === 0 ? `${String(n / 60).replace('.', ',')} dk` : `${n} sn`);
+function savedFinishSec() {
+  let v = 15;
+  try { v = Number(localStorage.getItem('finishSec')) || 15; } catch { /* yok say */ }
+  return v;
 }
 
 function toggleFinish() {
@@ -517,11 +530,23 @@ function toggleFinish() {
   const on = !(s.finish && s.finish.on);
   s.finish = { ...(s.finish || {}), on, count: 0, remaining: null };
   renderPresenter();
-  call('teacher:finish', { code: s.code, on });
-  toast(on ? '✋ İzleyicilerde "Bitirdim" düğmesi açıldı. İlk basan 15 sn sayacı başlatır.' : '"Bitirdim" düğmesi kapatıldı.');
+  const seconds = Number($('#p-finish-sec').value) || savedFinishSec();
+  call('teacher:finish', { code: s.code, on, seconds });
+  toast(on ? `✋ İzleyicilerde "Bitirdim" düğmesi açıldı. İlk basan ${fmtSec(seconds)} sayacı başlatır.` : '"Bitirdim" düğmesi kapatıldı.');
 }
 
 $('#p-finish').addEventListener('click', toggleFinish);
+$('#p-finish-sec').addEventListener('change', (e) => {
+  const seconds = Number(e.target.value);
+  try { localStorage.setItem('finishSec', String(seconds)); } catch { /* yok say */ }
+  const s = current();
+  if (!s) return;
+  s.finish = { ...(s.finish || {}), seconds };
+  call('teacher:finishTime', { code: s.code, seconds });
+  const running = s.finish.remaining != null;
+  toast(running ? `Süre ${fmtSec(seconds)} oldu; şu anki sayım değişmez, sonraki turdan geçerli.` : `Geri sayım süresi: ${fmtSec(seconds)}`);
+  e.target.blur();
+});
 $('#p-fin-cancel').addEventListener('click', (e) => {
   e.stopPropagation(); // tam ekranda slayta tıklamak ilerletir; burada ilerletmesin
   const s = current();
@@ -551,7 +576,7 @@ document.addEventListener('keydown', (e) => {
   const modal = document.querySelector('.modal:not(.hidden)');
   if (modal) { if (e.key === 'Escape') { closeModals(); e.preventDefault(); } return; }
   if (!presenting || $('#v-present').classList.contains('hidden')) return;
-  if (e.target.closest('input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.target.closest('input, textarea, select') || e.ctrlKey || e.metaKey || e.altKey) return;
   const s = current();
   if (!s) return;
   const k = e.key;
