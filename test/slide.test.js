@@ -448,3 +448,48 @@ test('"Bitirdim": ilk basan sayacı başlatır, sonrakiler süreyi uzatamaz ve s
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('"Bitirdim" süresi ayarlanabilir; süren sayımı değiştirmez, sonraki turdan geçerli olur', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slide-fin2-'));
+  const srv = createApp({ dataDir: dir, password: 'gizli' });
+  await srv.ready;
+  await new Promise((r) => srv.httpServer.listen(0, r));
+  const b = urlOf(srv);
+  try {
+    const c = (await fetch(b + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'gizli' }) })).headers.get('set-cookie').split(';')[0];
+    const { deck } = await (await fetch(b + '/api/decks', { method: 'POST', headers: { cookie: c, 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'S', pageCount: 2, width: 4, height: 3 }) })).json();
+    for (let n = 0; n < 2; n++) await fetch(`${b}/api/decks/${deck.id}/slides/${n}`, { method: 'PUT', headers: { cookie: c, 'Content-Type': 'image/jpeg' }, body: JPEG });
+    await fetch(`${b}/api/decks/${deck.id}/finish`, { method: 'POST', headers: { cookie: c } });
+    const t = client(c, srv);
+    await once(t, 'teacher:state');
+    const { code } = await emit(t, 'teacher:start', { deckId: deck.id });
+    const v = client(false, srv);
+    const j = await emit(v, 'viewer:join', { code, vid: 'cccccccccccccccc' });
+    assert.strictEqual(j.state.finish.duration, 15000, 'varsayılan 15 sn');
+
+    assert.strictEqual((await emit(t, 'teacher:finish', { code, on: true, seconds: 2 })).ok, false, '5 sn altı reddedilir');
+    assert.strictEqual((await emit(t, 'teacher:finish', { code, on: true, seconds: 30 })).ok, true);
+    const started = new Promise((r) => v.on('state', (s) => { if (s.finish.remaining != null) r(s); }));
+    await emit(v, 'viewer:done', {});
+    const st = await started;
+    assert.strictEqual(st.finish.duration, 30000);
+    assert.ok(st.finish.remaining > 29000);
+
+    // Süren sayımda süre değişirse o sayım aynen devam eder
+    const changed = new Promise((r) => v.on('state', (s) => { if (s.finish.seconds === 60) r(s); }));
+    assert.ok((await emit(t, 'teacher:finishTime', { code, seconds: 60 })).ok);
+    const ch = await changed;
+    assert.strictEqual(ch.finish.duration, 30000);
+    assert.ok(ch.finish.remaining <= 30000);
+    assert.strictEqual((await emit(v, 'teacher:finishTime', { code, seconds: 5 })).ok, false, 'izleyici süreyi değiştiremez');
+
+    // Yeni slaytta yeni süre geçerli
+    await emit(t, 'teacher:goto', { code, n: 1 });
+    const next = new Promise((r) => v.on('state', (s) => { if (s.current === 1 && s.finish.remaining != null) r(s); }));
+    await emit(v, 'viewer:done', {});
+    assert.strictEqual((await next).finish.duration, 60000);
+  } finally {
+    await srv.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

@@ -188,7 +188,7 @@ function createApp(opts = {}) {
     storage.saveSession({
       code: s.code, deckId: s.deckId, owner: s.owner, current: s.current, black: s.black,
       shown: [...s.shown], startedAt: s.startedAt, lastActivity: s.lastActivity, remoteEpoch: s.remoteEpoch || 0,
-      finishOn: !!s.finishOn,
+      finishOn: !!s.finishOn, finishSec: s.finishSec || 0,
     }).catch((err) => console.error('Sunum durumu kaydedilemedi:', err.message));
   }
 
@@ -215,8 +215,18 @@ function createApp(opts = {}) {
       on: !!s.finishOn,
       count: r ? r.voters.size : 0,
       remaining: r ? Math.max(0, r.endsAt - Date.now()) : null,
-      duration: finishMs,
+      duration: r ? r.duration : durationOf(s),
+      seconds: s.finishSec || null, // null: öğretmen seçmedi (tarayıcıdaki son seçim kullanılır)
     };
+  }
+
+  // Öğretmen süreyi sunum başına seçebilir (5 sn – 10 dk); seçmediyse varsayılan
+  const durationOf = (s) => (s.finishSec ? s.finishSec * 1000 : finishMs);
+  function setFinishSec(s, sec) {
+    if (sec == null) return;
+    const n = Math.round(Number(sec));
+    if (!Number.isFinite(n) || n < 5 || n > 600) throw new Error('Süre 5 saniye ile 10 dakika arasında olmalı.');
+    s.finishSec = n;
   }
 
   function clearRound(s) {
@@ -236,13 +246,14 @@ function createApp(opts = {}) {
     if (s.round && s.round.slide !== s.current) clearRound(s);
     if (!s.round) {
       const slide = s.current;
-      const round = { slide, endsAt: Date.now() + finishMs, voters: new Map() };
+      const duration = durationOf(s);
+      const round = { slide, duration, endsAt: Date.now() + duration, voters: new Map() };
       round.timer = setTimeout(() => {
         if (s.round !== round || !sessions.has(s.code)) return;
         const deck = deckById(s.deckId);
         if (deck && s.current === slide && slide + 1 < deck.pageCount) gotoSlide(s, slide + 1);
         else { round.done = true; pushFinish(s); }
-      }, finishMs);
+      }, duration);
       round.timer.unref?.();
       s.round = round;
     }
@@ -658,11 +669,22 @@ function createApp(opts = {}) {
     });
 
     // "Bitirdim" düğmesini izleyicilerde aç/kapat
-    teacherOnly('teacher:finish', ({ code, on }, reply, uid) => {
+    teacherOnly('teacher:finish', ({ code, on, seconds }, reply, uid) => {
       const s = ownSession(code, uid);
       if (!s) throw new Error('Sunum bulunamadı.');
+      setFinishSec(s, seconds);
       s.finishOn = !!on;
       clearRound(s);
+      persistSession(s);
+      pushFinish(s);
+      reply({ ok: true });
+    });
+
+    // Süreyi değiştir: süren geri sayım etkilenmez, sonraki turdan geçerli olur
+    teacherOnly('teacher:finishTime', ({ code, seconds }, reply, uid) => {
+      const s = ownSession(code, uid);
+      if (!s) throw new Error('Sunum bulunamadı.');
+      setFinishSec(s, seconds);
       persistSession(s);
       pushFinish(s);
       reply({ ok: true });

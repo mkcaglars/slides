@@ -118,7 +118,14 @@
         <div class="row">
           <button class="btn dark" id="p-join" title="Katılım kodunu projeksiyonda göster">📢 Katılım ekranı</button>
           <button class="btn dark" id="p-phone" title="Notları telefonda gör, telefondan ilerlet">📱 Telefon <span class="pill hidden" id="p-phone-count"></span></button>
-          <button class="btn dark" id="p-finish" title="İzleyicilerde &quot;Bitirdim&quot; düğmesini aç/kapat (kısayol: D)">✋ Bitirdim düğmesi</button>
+          <span class="p-fin-group">
+            <button class="btn dark" id="p-finish" title="İzleyicilerde &quot;Bitirdim&quot; düğmesini aç/kapat (kısayol: D)">✋ Bitirdim</button>
+            <select id="p-finish-sec" title="İlk bitirenden sonraki geri sayım süresi" aria-label="Geri sayım süresi">
+              <option value="5">5 sn</option><option value="10">10 sn</option><option value="15">15 sn</option><option value="20">20 sn</option>
+              <option value="30">30 sn</option><option value="45">45 sn</option><option value="60">1 dk</option><option value="90">1,5 dk</option>
+              <option value="120">2 dk</option><option value="180">3 dk</option><option value="300">5 dk</option>
+            </select>
+          </span>
           <button class="btn dark" id="p-black" title="Kısayol: B">⬛ Ekranı karart</button>
           <button class="btn dark" id="p-full" title="Kısayol: F">⛶ Tam ekran</button>
           <button class="btn red" id="p-end">■ Sunumu bitir</button>
