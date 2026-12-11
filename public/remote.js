@@ -97,8 +97,33 @@
     $('#r-nextbtn').disabled = s.current + 1 >= s.total;
     $('#r-blackbtn').classList.toggle('on', s.black);
     $('#r-black-note').classList.toggle('hidden', !s.black);
+    renderFinish();
     keepAwake();
   }
+
+  // --- "Bitirdim" durumu: kaç kişi bitirdi, kalan süre ---
+  let finEndAt = null;
+  let finTick = null;
+  function drawFinish() {
+    if (!state || finEndAt == null) return;
+    const left = Math.max(0, finEndAt - Date.now());
+    const sec = Math.ceil(left / 1000);
+    $('#r-finsec').textContent = left > 0 ? sec + ' sn' : (state.current + 1 < state.total ? 'değişiyor…' : 'süre doldu');
+    $('#r-finbar').classList.toggle('urgent', left > 0 && sec <= 5);
+    if (left <= 0) { clearInterval(finTick); finTick = null; }
+  }
+  function renderFinish() {
+    const f = (state && state.finish) || { on: false };
+    $('#r-fin').setAttribute('aria-pressed', String(!!f.on));
+    $('#r-finbar').classList.toggle('hidden', !f.on);
+    $('#r-fincount').textContent = f.count ? `✋ ${f.count} kişi bitirdi` : '✋ İlk bitiren bekleniyor';
+    if (f.remaining == null) { clearInterval(finTick); finTick = null; finEndAt = null; $('#r-finsec').textContent = ''; return; }
+    const target = Date.now() + f.remaining;
+    if (finEndAt == null || Math.abs(finEndAt - target) > 500) finEndAt = target;
+    drawFinish();
+    if (!finTick && finEndAt > Date.now()) finTick = setInterval(drawFinish, 200);
+  }
+  $('#r-fin').addEventListener('click', () => { if (state) send('remote:finish', { on: !(state.finish && state.finish.on) }); });
 
   function send(event, payload) {
     if (!socket || !state) return;

@@ -427,6 +427,7 @@ function renderPresenter() {
   $('#p-black').classList.toggle('active', s.black);
   $('#p-black').textContent = s.black ? '⬛ Karartmayı kaldır' : '⬛ Ekranı karart';
   $('#p-black-note').classList.toggle('hidden', !s.black);
+  renderFinish(s);
   const note = (s.note || '').trim();
   $('#p-note').classList.toggle('empty', !note);
   $('#p-note').textContent = note ? s.note : 'Bu slaytta not yok.';
@@ -463,6 +464,7 @@ function go(n) {
   // Öğretmen ekranı anında güncellensin; sunucu onayı ardından gelir
   s.current = n;
   s.shown = [...new Set([...(s.shown || []), n])];
+  if (s.finish) s.finish = { ...s.finish, count: 0, remaining: null };
   renderPresenter();
   call('teacher:goto', { code: s.code, n });
 }
@@ -474,6 +476,57 @@ function toggleBlack() {
   renderPresenter();
   call('teacher:black', { code: s.code, on: s.black });
 }
+
+// --- "Bitirdim" geri sayımı: öğretmen ekranında (tam ekranda projeksiyonda) da görünür ---
+let finEndAt = null;
+let finTick = null;
+
+function drawFinish() {
+  const s = current();
+  const f = s && s.finish;
+  if (!f || finEndAt == null) return;
+  const left = Math.max(0, finEndAt - Date.now());
+  const sec = Math.ceil(left / 1000);
+  const hasNext = s.current + 1 < s.total;
+  $('#p-fin-sec').textContent = left > 0 ? String(sec) : (hasNext ? 'Slayt değişiyor…' : 'Süre doldu');
+  $('#p-fin-fill').style.transform = `scaleX(${f.duration ? left / f.duration : 0})`;
+  $('#p-fin').classList.toggle('urgent', left > 0 && sec <= 5);
+  $('#p-fin').classList.toggle('over', left <= 0);
+  if (left <= 0) { clearInterval(finTick); finTick = null; }
+}
+
+function renderFinish(s) {
+  const f = s.finish || { on: false };
+  $('#p-finish').classList.toggle('active', !!f.on);
+  $('#p-finish').textContent = f.on ? '✋ Bitirdim: açık' : '✋ Bitirdim düğmesi';
+  const box = $('#p-fin');
+  box.classList.toggle('hidden', !f.on || s.black);
+  const running = f.on && f.remaining != null;
+  box.classList.toggle('waiting', !running);
+  $('#p-fin-count').textContent = f.count ? `✋ ${f.count} kişi bitirdi` : '✋ İlk bitiren bekleniyor';
+  if (!running) { clearInterval(finTick); finTick = null; finEndAt = null; return; }
+  const target = Date.now() + f.remaining;
+  if (finEndAt == null || Math.abs(finEndAt - target) > 500) finEndAt = target;
+  drawFinish();
+  if (!finTick && finEndAt > Date.now()) finTick = setInterval(drawFinish, 200);
+}
+
+function toggleFinish() {
+  const s = current();
+  if (!s) return;
+  const on = !(s.finish && s.finish.on);
+  s.finish = { ...(s.finish || {}), on, count: 0, remaining: null };
+  renderPresenter();
+  call('teacher:finish', { code: s.code, on });
+  toast(on ? '✋ İzleyicilerde "Bitirdim" düğmesi açıldı. İlk basan 15 sn sayacı başlatır.' : '"Bitirdim" düğmesi kapatıldı.');
+}
+
+$('#p-finish').addEventListener('click', toggleFinish);
+$('#p-fin-cancel').addEventListener('click', (e) => {
+  e.stopPropagation(); // tam ekranda slayta tıklamak ilerletir; burada ilerletmesin
+  const s = current();
+  if (s) call('teacher:finishCancel', { code: s.code });
+});
 
 function toggleFull() {
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -512,6 +565,7 @@ document.addEventListener('keydown', (e) => {
   else if (k === 'End') go(s.total - 1);
   else if (k === 'b' || k === 'B' || k === '.' || k === 'Tab') toggleBlack();
   else if (k === 'f' || k === 'F') toggleFull();
+  else if (k === 'd' || k === 'D') toggleFinish();
   else return;
   e.preventDefault();
 });

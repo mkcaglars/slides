@@ -22,6 +22,7 @@ const COOKIE = 'slide_auth';
 const COOKIE_DAYS = 30;
 const REMOTE_COOKIE = 'slide_remote'; // öğretmenin telefonu (kumanda): yalnızca tek bir canlı sunuma bağlı
 const REMOTE_HOURS = 12;
+const FINISH_MS = 15 * 1000; // "Bitirdim": ilk basandan sonra slayt değişene kadar geçen süre
 const PAIR_MS = 10 * 60 * 1000; // QR ile eşleştirme bağlantısı 10 dk geçerli, tek kullanımlık
 const MAX_NOTE = 10000;
 // Şifreyle giren öğretmenin kimliği. Portal kimlikleri "ogretmen-<id>" biçimindedir, çakışmaz.
@@ -67,6 +68,7 @@ function createApp(opts = {}) {
   const portalKey = String(opts.portalKey ?? process.env.PORTAL_ANAHTAR ?? '');
   const portalUrl = String(opts.portalUrl ?? process.env.PORTAL_ADRES ?? '').replace(/\/+$/, '');
   // DATA_DIR: uygulama klasörünün dışında kalıcı bir klasör (git ile yeniden kurulumda silinmesin diye)
+  const finishMs = Number(opts.finishMs) > 0 ? Number(opts.finishMs) : FINISH_MS;
   const dataDir = opts.dataDir || process.env.DATA_DIR || path.join(__dirname, 'data');
   // Şifre veya portal anahtarı değişirse eski oturum çerezleri de geçersiz olur
   const secret = process.env.SESSION_SECRET
@@ -186,6 +188,7 @@ function createApp(opts = {}) {
     storage.saveSession({
       code: s.code, deckId: s.deckId, owner: s.owner, current: s.current, black: s.black,
       shown: [...s.shown], startedAt: s.startedAt, lastActivity: s.lastActivity, remoteEpoch: s.remoteEpoch || 0,
+      finishOn: !!s.finishOn,
     }).catch((err) => console.error('Sunum durumu kaydedilemedi:', err.message));
   }
 
@@ -199,8 +202,59 @@ function createApp(opts = {}) {
       black: s.black,
       aspect: deck ? deck.width / deck.height : 16 / 9,
       url: `/v/${s.code}/${s.current}?d=${s.deckId}`,
+      finish: finishState(s),
     };
   }
+
+  // --- "Bitirdim" turu ----------------------------------------------------
+  // Öğretmen açtığında izleyicilerde "Bitirdim" düğmesi çıkar. İlk basan geri sayımı başlatır;
+  // sonra basanlar sayacı uzatamaz, yalnızca sayıyı artırır. Süre bitince slayt kendiliğinden ilerler.
+  function finishState(s) {
+    const r = s.round && s.round.slide === s.current ? s.round : null;
+    return {
+      on: !!s.finishOn,
+      count: r ? r.voters.size : 0,
+      remaining: r ? Math.max(0, r.endsAt - Date.now()) : null,
+      duration: finishMs,
+    };
+  }
+
+  function clearRound(s) {
+    if (s.round) clearTimeout(s.round.timer);
+    s.round = null;
+  }
+
+  function pushFinish(s) {
+    io.to(room(s.code)).emit('state', viewState(s));
+    pushRemote(s);
+    pushTeacher(s.owner);
+  }
+
+  function finishVote(s, voter) {
+    if (!s.finishOn) throw new Error('Öğretmen bu özelliği açmadı.');
+    if (s.black) throw new Error('Ekran karartıldı.');
+    if (s.round && s.round.slide !== s.current) clearRound(s);
+    if (!s.round) {
+      const slide = s.current;
+      const round = { slide, endsAt: Date.now() + finishMs, voters: new Map() };
+      round.timer = setTimeout(() => {
+        if (s.round !== round || !sessions.has(s.code)) return;
+        const deck = deckById(s.deckId);
+        if (deck && s.current === slide && slide + 1 < deck.pageCount) gotoSlide(s, slide + 1);
+        else { round.done = true; pushFinish(s); }
+      }, finishMs);
+      round.timer.unref?.();
+      s.round = round;
+    }
+    const r = s.round;
+    if (r.done) throw new Error('Süre doldu.');
+    if (!r.voters.has(voter)) r.voters.set(voter, r.voters.size + 1);
+    pushFinish(s);
+    return r.voters.get(voter);
+  }
+
+  // Bu izleyici bu slaytta daha önce basmış mı? (sayfa yenilense de sırası korunur)
+  const finishRank = (s, voter) => (voter && s.round && s.round.slide === s.current ? s.round.voters.get(voter) || 0 : 0);
 
   const noteOf = (deck, n) => (deck && Array.isArray(deck.notes) && typeof deck.notes[n] === 'string' ? deck.notes[n] : '');
   const remoteRoom = (code) => 'remote:' + code;
@@ -227,6 +281,7 @@ function createApp(opts = {}) {
       aspect: deck ? deck.width / deck.height : 16 / 9,
       note: noteOf(deck, s.current), nextNote: next == null ? '' : noteOf(deck, next),
       slideUrl: `/r/${s.current}?d=${s.deckId}`, nextUrl: next == null ? null : `/r/${next}?d=${s.deckId}`,
+      finish: finishState(s),
     };
   }
 
@@ -240,6 +295,7 @@ function createApp(opts = {}) {
     const deck = deckById(s.deckId);
     const target = Number(n);
     if (!deck || !Number.isInteger(target) || target < 0 || target >= deck.pageCount) throw new Error('Slayt numarası geçersiz.');
+    if (target !== s.current) clearRound(s);
     s.current = target;
     s.shown.add(target);
     s.lastActivity = Date.now();
@@ -261,6 +317,7 @@ function createApp(opts = {}) {
   function endSession(code, reason) {
     const s = sessions.get(code);
     if (!s) return;
+    clearRound(s);
     sessions.delete(code);
     storage.deleteSession(code).catch((err) => console.error('Sunum silinemedi:', err.message));
     io.to(room(code)).emit('ended', { reason });
@@ -530,6 +587,7 @@ function createApp(opts = {}) {
     };
     remoteOnly('remote:goto', ({ n }, s) => gotoSlide(s, n));
     remoteOnly('remote:black', ({ on }, s) => setBlack(s, on));
+    remoteOnly('remote:finish', ({ on }, s) => { s.finishOn = !!on; clearRound(s); persistSession(s); pushFinish(s); });
 
     const ownerOfCode = (code) => { const s = sessions.get(code); return s && s.owner; };
 
@@ -542,10 +600,18 @@ function createApp(opts = {}) {
       const prev = socket.data.code;
       if (prev && prev !== code) socket.leave(room(prev));
       socket.data.code = code;
+      socket.data.voter = typeof payload.vid === 'string' && /^[a-z0-9]{8,40}$/i.test(payload.vid) ? payload.vid : socket.id;
       socket.join(room(code));
-      reply({ ok: true, state: viewState(s) });
+      reply({ ok: true, state: viewState(s), rank: finishRank(s, socket.data.voter) });
       if (prev && prev !== code) pushTeacher(ownerOfCode(prev));
       pushTeacher(s.owner);
+    });
+
+    socket.on('viewer:done', (payload, ack) => {
+      const reply = typeof ack === 'function' ? ack : () => {};
+      const s = socket.data.code && sessions.get(socket.data.code);
+      if (!s) return reply({ ok: false, error: 'Sunum bulunamadı.' });
+      try { reply({ ok: true, rank: finishVote(s, socket.data.voter || socket.id), slide: s.current }); } catch (err) { reply({ ok: false, error: err.message }); }
     });
 
     socket.on('viewer:leave', () => {
@@ -588,6 +654,26 @@ function createApp(opts = {}) {
       const s = ownSession(code, uid);
       if (!s) throw new Error('Sunum bulunamadı.');
       setBlack(s, on);
+      reply({ ok: true });
+    });
+
+    // "Bitirdim" düğmesini izleyicilerde aç/kapat
+    teacherOnly('teacher:finish', ({ code, on }, reply, uid) => {
+      const s = ownSession(code, uid);
+      if (!s) throw new Error('Sunum bulunamadı.');
+      s.finishOn = !!on;
+      clearRound(s);
+      persistSession(s);
+      pushFinish(s);
+      reply({ ok: true });
+    });
+
+    // Geri sayımı durdur (slayt değişmez, düğme açık kalır, sayım sıfırlanır)
+    teacherOnly('teacher:finishCancel', ({ code }, reply, uid) => {
+      const s = ownSession(code, uid);
+      if (!s) throw new Error('Sunum bulunamadı.');
+      clearRound(s);
+      pushFinish(s);
       reply({ ok: true });
     });
 

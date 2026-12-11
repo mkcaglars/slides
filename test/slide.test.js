@@ -379,3 +379,72 @@ test('PWA: manifest, simgeler ve service worker sunulur', async () => {
   assert.match(await (await req('/kumanda', { auth: false })).text(), /rel="manifest"/);
   assert.strictEqual((await req('/vendor/jsqr/jsQR.js', { auth: false })).status, 200);
 });
+
+test('"Bitirdim": ilk basan sayacı başlatır, sonrakiler süreyi uzatamaz ve sayıyı artırır, süre bitince slayt ilerler', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slide-fin-'));
+  const srv = createApp({ dataDir: dir, password: 'gizli', finishMs: 600 });
+  await srv.ready;
+  await new Promise((r) => srv.httpServer.listen(0, r));
+  const b = urlOf(srv);
+  try {
+    const login = await fetch(b + '/api/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password: 'gizli' }) });
+    const c = login.headers.get('set-cookie').split(';')[0];
+    const { deck } = await (await fetch(b + '/api/decks', { method: 'POST', headers: { cookie: c, 'Content-Type': 'application/json' }, body: JSON.stringify({ title: 'Uygulama', pageCount: 2, width: 4, height: 3 }) })).json();
+    for (let n = 0; n < 2; n++) await fetch(`${b}/api/decks/${deck.id}/slides/${n}`, { method: 'PUT', headers: { cookie: c, 'Content-Type': 'image/jpeg' }, body: JPEG });
+    await fetch(`${b}/api/decks/${deck.id}/finish`, { method: 'POST', headers: { cookie: c } });
+    const t = client(c, srv);
+    await once(t, 'teacher:state');
+    const { code } = await emit(t, 'teacher:start', { deckId: deck.id });
+
+    const v1 = client(false, srv);
+    const v2 = client(false, srv);
+    const j1 = await emit(v1, 'viewer:join', { code, vid: 'aaaaaaaaaaaaaaaa' });
+    await emit(v2, 'viewer:join', { code, vid: 'bbbbbbbbbbbbbbbb' });
+    assert.deepStrictEqual({ on: j1.state.finish.on, count: j1.state.finish.count, remaining: j1.state.finish.remaining }, { on: false, count: 0, remaining: null });
+
+    // Öğretmen açmadan basılamaz; izleyici açıp kapatamaz
+    assert.strictEqual((await emit(v1, 'viewer:done', {})).ok, false);
+    assert.strictEqual((await emit(v1, 'teacher:finish', { code, on: true })).ok, false);
+
+    const opened = once(v1, 'state');
+    assert.ok((await emit(t, 'teacher:finish', { code, on: true })).ok);
+    assert.strictEqual((await opened).finish.on, true);
+
+    const first = await emit(v1, 'viewer:done', {});
+    assert.deepStrictEqual(first, { ok: true, rank: 1, slide: 0 });
+    await new Promise((r) => setTimeout(r, 200));
+    const second = once(v1, 'state');
+    assert.strictEqual((await emit(v2, 'viewer:done', {})).rank, 2);
+    const st = await second;
+    assert.strictEqual(st.finish.count, 2);
+    assert.ok(st.finish.remaining <= 420, 'sonradan basan sayacı sıfırlamaz: ' + st.finish.remaining);
+    assert.strictEqual((await emit(v1, 'viewer:done', {})).rank, 1, 'aynı kişi iki kez sayılmaz');
+
+    // Sayfayı yenileyen izleyici sırasını korur
+    const v1b = client(false, srv);
+    assert.strictEqual((await emit(v1b, 'viewer:join', { code, vid: 'aaaaaaaaaaaaaaaa' })).rank, 1);
+
+    // Süre bitince slayt kendiliğinden ilerler ve tur sıfırlanır
+    const moved = await new Promise((r) => v2.on('state', (s) => { if (s.current === 1) r(s); }));
+    assert.deepStrictEqual({ count: moved.finish.count, remaining: moved.finish.remaining, on: moved.finish.on }, { count: 0, remaining: null, on: true });
+
+    // Son slaytta süre dolar ama slayt değişmez; geç basan kabul edilmez
+    await emit(v1, 'viewer:done', {});
+    await new Promise((r) => setTimeout(r, 800));
+    const late = await emit(v2, 'viewer:done', {});
+    assert.strictEqual(late.ok, false);
+
+    // Öğretmen iptal edebilir
+    await emit(t, 'teacher:goto', { code, n: 0 });
+    await emit(v1, 'viewer:done', {});
+    await new Promise((r) => setTimeout(r, 50));
+    const cancelled = new Promise((r) => v2.on('state', (s) => { if (s.finish.remaining == null) r(s); }));
+    await emit(t, 'teacher:finishCancel', { code });
+    assert.strictEqual((await cancelled).finish.count, 0);
+    await new Promise((r) => setTimeout(r, 800));
+    assert.strictEqual((await emit(v2, 'viewer:join', { code, vid: 'bbbbbbbbbbbbbbbb' })).state.current, 0, 'iptal edilen sayaç slaytı değiştirmez');
+  } finally {
+    await srv.close();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
